@@ -1,4 +1,4 @@
-﻿import type {
+import type {
   User,
   Product,
   Category,
@@ -19,7 +19,10 @@
   AuditLog,
   Notification,
   PriceChangeRequest,
+  CollectionSession,
+  ProductPrice,
 } from "@/types";
+import { QUANTITY_TIERS } from "@/lib/productPricing";
 
 // --- Seed: Users ---
 export const seedUsers: User[] = [
@@ -96,7 +99,14 @@ export const seedSuppliers: Supplier[] = [
 ];
 
 // --- Seed: Products & Harga ---
-export const seedProducts: Product[] = [
+// Harga freelance & distributor disusun per payment term dan quantity tier.
+// Field prices lama hanya dipakai sebagai sumber seed, bukan harga aktif.
+type SeedProduct = Omit<Product, "freelance_prices" | "distributor_prices"> & {
+  freelance_price: number;
+  distributor_price: number;
+};
+
+const rawSeedProducts: SeedProduct[] = [
   {
     id: "p1",
     sku: "SMN-50KG",
@@ -207,6 +217,32 @@ export const seedProducts: Product[] = [
   },
 ];
 
+// Harga demo memakai tiga tier quantity. Tier 20 = 5% lebih murah,
+// tier 100 = 10% lebih murah dari harga dasar masing-masing tipe customer.
+const TIER_DISCOUNT: Record<number, number> = { 1: 1, 20: 0.95, 100: 0.9 };
+const tierValue = (value: number, qty: number) =>
+  Math.max(0, Math.round((value * (TIER_DISCOUNT[qty] ?? 1)) / 500) * 500);
+
+const priceTiers = (
+  prices: ProductPrice[],
+  baseValue: (price: ProductPrice) => number
+): ProductPrice[] =>
+  QUANTITY_TIERS.flatMap((qty) =>
+    prices.map((price) => ({
+      ...price,
+      min_quantity: qty,
+      price: qty === 1 ? baseValue(price) : tierValue(baseValue(price), qty),
+    }))
+  );
+
+export const seedProducts: Product[] = rawSeedProducts.map((p) => ({
+  ...p,
+  // Harga Jual reguler tidak dipakai lagi; harga aktif hanya dua set di bawah.
+  prices: [],
+  freelance_prices: priceTiers(p.prices, () => p.freelance_price),
+  distributor_prices: priceTiers(p.prices, () => p.distributor_price),
+}));
+
 // --- Seed: Inventory ---
 export const seedInventory: InventoryItem[] = [
   { product_id: "p1", product_name: "Semen PCC 50kg", sku: "SMN-50KG", physical_stock: 120, reserved_stock: 0, available_stock: 120, incoming_stock: 0, damaged_stock: 0, warning_stock: 10 },
@@ -313,7 +349,7 @@ export const paymentTerms = [
 ];
 
 // --- Seed: Foto Bukti Dummy (SVG data URL) ---
-// Placeholder bukti pengiriman supaya alur "kirim bukti → cek purchasing" bisa dicoba.
+// Placeholder bukti pengiriman supaya alur "kirim bukti ? cek purchasing" bisa dicoba.
 const proofPhoto = (label: string, sub: string) =>
   "data:image/svg+xml;utf8," +
   encodeURIComponent(
@@ -339,7 +375,7 @@ export const seedProofPhotos = {
 
 // --- Seed: Sales Sessions ---
 // s1 = sesi ACTIVE bulan berjalan (400 + 300), s2 = SUBMITTED bulan lalu
-// (tinggal di-review Finance & di-approve Super Admin → komisi+bonus cair),
+// (tinggal di-review Finance & di-approve Super Admin ? komisi+bonus cair),
 // s3 = APPROVED bulan sebelumnya (sudah ada komisi final, bisa dicetak).
 export const seedSessions: SalesSession[] = [
   {
@@ -475,6 +511,8 @@ export const seedInvoices: Invoice[] = [
     print_count: 1,
     printed_at: "2026-10-02T09:10:00",
     printed_by: "Nopal",
+    tagihan_printed_at: "2026-10-02T10:00:00",
+    tagihan_printed_by: "Finance",
     created_at: "2026-10-03T10:00:00",
     updated_at: "2026-10-04T11:00:00",
   },
@@ -501,6 +539,8 @@ export const seedInvoices: Invoice[] = [
     print_count: 1,
     printed_at: "2026-09-05T09:00:00",
     printed_by: "Nopal",
+    tagihan_printed_at: "2026-09-05T10:00:00",
+    tagihan_printed_by: "Finance",
     created_at: "2026-09-05T08:00:00",
     updated_at: "2026-09-20T08:00:00",
   },
@@ -529,6 +569,8 @@ export const seedInvoices: Invoice[] = [
     print_count: 1,
     printed_at: "2026-09-06T09:00:00",
     printed_by: "Nopal",
+    tagihan_printed_at: "2026-09-06T10:00:00",
+    tagihan_printed_by: "Finance",
     created_at: "2026-09-06T08:00:00",
     updated_at: "2026-09-21T08:00:00",
   },
@@ -585,7 +627,7 @@ export const seedInvoices: Invoice[] = [
   },
 
   // --- Invoice per tahap pipeline (demo tiap role) ---
-  // DRAFT → menunggu Sales Admin
+  // DRAFT ? menunggu Sales Admin
   {
     id: "i7",
     invoice_number: "INV-2026-0103",
@@ -609,7 +651,7 @@ export const seedInvoices: Invoice[] = [
     created_at: "2026-10-06T09:00:00",
     updated_at: "2026-10-06T09:00:00",
   },
-  // PENDING_SHIPPING → menunggu Admin Shipping
+  // PENDING_SHIPPING ? menunggu Admin Shipping
   {
     id: "i8",
     invoice_number: "INV-2026-0104",
@@ -635,7 +677,7 @@ export const seedInvoices: Invoice[] = [
     created_at: "2026-10-06T10:00:00",
     updated_at: "2026-10-06T11:00:00",
   },
-  // PENDING_FINANCE + bukti PENDING → menunggu Finance & cek Purchasing
+  // PENDING_FINANCE + bukti PENDING ? menunggu Finance & cek Purchasing
   {
     id: "i9",
     invoice_number: "INV-2026-0105",
@@ -670,7 +712,7 @@ export const seedInvoices: Invoice[] = [
     created_at: "2026-10-07T08:00:00",
     updated_at: "2026-10-07T15:30:00",
   },
-  // PENDING_FINANCE + bukti VERIFIED → siap diselesaikan Finance
+  // PENDING_FINANCE + bukti VERIFIED ? siap diselesaikan Finance
   {
     id: "i10",
     invoice_number: "INV-2026-0106",
@@ -704,7 +746,7 @@ export const seedInvoices: Invoice[] = [
     created_at: "2026-10-07T09:00:00",
     updated_at: "2026-10-08T08:00:00",
   },
-  // PENDING_FINANCE + bukti REJECTED → shipping diminta upload ulang
+  // PENDING_FINANCE + bukti REJECTED ? shipping diminta upload ulang
   {
     id: "i11",
     invoice_number: "INV-2026-0107",
@@ -738,7 +780,7 @@ export const seedInvoices: Invoice[] = [
     created_at: "2026-10-08T08:00:00",
     updated_at: "2026-10-08T16:30:00",
   },
-  // PENDING_SUPER → menunggu persetujuan Super Admin (karena Sales Admin ubah item)
+  // PENDING_SUPER ? menunggu persetujuan Super Admin (karena Sales Admin ubah item)
   {
     id: "i12",
     invoice_number: "INV-2026-0108",
@@ -799,16 +841,127 @@ export const seedInvoices: Invoice[] = [
     created_at: "2026-10-05T08:00:00",
     updated_at: "2026-10-06T09:00:00",
   },
+  // Invoice siap kirim (belum pernah dicetak) — demo menu Invoice Kirim di Sales.
+  {
+    id: "i14",
+    invoice_number: "INV-2026-0110",
+    session_id: "s1",
+    sales_id: "u2",
+    sales_name: "Nopal",
+    customer_id: "c2",
+    customer_name: "Toko Bangunan Pak Han",
+    store_name: "Toko Bangunan Pak Han",
+    items: [ii("i14a", "p4", "Kuas Cat 2 Inch", "KC-2IN", 20, 5000, 8200, "pt30")],
+    payment_term_id: "pt30",
+    payment_term_label: "1 Bulan",
+    subtotal: 164000,
+    discount: 0,
+    total: 164000,
+    invoice_status: "CONFIRMED",
+    payment_status: "UNPAID",
+    shipping_status: "DELIVERED",
+    due_date: "2026-11-06",
+    print_count: 0,
+    created_at: "2026-10-09T08:00:00",
+    updated_at: "2026-10-09T08:00:00",
+  },
+  {
+    id: "i15",
+    invoice_number: "INV-2026-0111",
+    session_id: "s1",
+    sales_id: "u2",
+    sales_name: "Nopal",
+    customer_id: "c3",
+    customer_name: "Toko Hanzpro",
+    store_name: "Toko Hanzpro",
+    items: [ii("i15a", "p1", "Semen PCC 50kg", "SMN-50KG", 20, 55000, 60000, "pt30")],
+    payment_term_id: "pt30",
+    payment_term_label: "1 Bulan",
+    subtotal: 1200000,
+    discount: 0,
+    total: 1200000,
+    invoice_status: "DELIVERED",
+    payment_status: "UNPAID",
+    shipping_status: "DELIVERED",
+    due_date: "2026-11-12",
+    print_count: 0,
+    created_at: "2026-10-10T08:00:00",
+    updated_at: "2026-10-10T08:00:00",
+  },
 ];
 
 // --- Seed: Payments ---
 export const seedPayments: Payment[] = [
   { id: "pay1", invoice_id: "i2", invoice_number: "INV-2026-0102", customer_name: "Toko Bangunan Pak Han", amount: 240000, payment_method: "Tunai", created_by: "Finance", created_at: "2026-10-04T11:00:00" },
   { id: "pay2", invoice_id: "i3", invoice_number: "INV-2026-0098", customer_name: "Toko Hanzpro", amount: 600000, payment_method: "Transfer", created_by: "Finance", created_at: "2026-09-20T08:00:00" },
-  { id: "pay3", invoice_id: "i4", invoice_number: "INV-2026-0099", customer_name: "Toko Hanzpro", amount: 405000, payment_method: "Transfer", created_by: "Finance", created_at: "2026-09-21T08:00:00" },
+  { id: "pay3", invoice_id: "i4", invoice_number: "INV-2026-0099", customer_name: "Toko Hanzpro", amount: 405000, payment_method: "Transfer", created_by: "Finance", created_at: "2026-09-20T10:00:00" },
   { id: "pay4", invoice_id: "i5", invoice_number: "INV-2026-0075", customer_name: "Toko SWD", amount: 970000, payment_method: "Tunai", created_by: "Finance", created_at: "2026-08-20T08:00:00" },
-  { id: "pay5", invoice_id: "i6", invoice_number: "INV-2026-0076", customer_name: "Toko Bangunan Pak Han", amount: 220000, payment_method: "Tunai", created_by: "Finance", created_at: "2026-08-25T08:00:00" },
-  { id: "pay6", invoice_id: "i13", invoice_number: "INV-2026-0109", customer_name: "Toko Bangunan Pak Han", amount: 202500, payment_method: "Transfer", created_by: "Finance", created_at: "2026-10-06T09:00:00" },
+  { id: "pay5", invoice_id: "i6", invoice_number: "INV-2026-0076", customer_name: "Toko Bangunan Pak Han", amount: 220000, payment_method: "Tunai", created_by: "Finance", created_at: "2026-08-20T09:30:00" },
+  { id: "pay6", invoice_id: "i13", invoice_number: "INV-2026-0109", customer_name: "Toko Bangunan Pak Han", amount: 202500, payment_method: "Giro", created_by: "Finance", created_at: "2026-10-04T13:00:00" },
+];
+
+// --- Seed: Collection Sessions (Sesi Penerimaan) ---
+// Demo sesi per tanggal: satu sesi bisa berisi beberapa pembayaran
+// (cash / transfer / giro) karena toko kadang bayar lebih cepat.
+export const seedCollectionSessions: CollectionSession[] = [
+  {
+    id: "cs1",
+    session_code: "CS-2026-001",
+    date: "2026-10-04",
+    sales_id: "u2",
+    sales_name: "Nopal",
+    status: "OPEN",
+    entries: [
+      { id: "ce1", invoice_id: "i2", invoice_number: "INV-2026-0102", customer_name: "Toko Bangunan Pak Han", amount: 240000, method: "CASH", payment_id: "pay1", note: "Bayar tunai di toko", created_at: "2026-10-04T11:00:00" },
+      { id: "ce2", invoice_id: "i13", invoice_number: "INV-2026-0109", customer_name: "Toko Bangunan Pak Han", amount: 202500, method: "GIRO", payment_id: "pay6", note: "Giro jatuh tempo 30 hari", created_at: "2026-10-04T13:00:00" },
+    ],
+    total_received: 442500,
+    total_transfer: 0,
+    total_cash: 240000,
+    total_giro: 202500,
+    created_by: "Finance",
+    created_at: "2026-10-04T10:00:00",
+  },
+  {
+    id: "cs2",
+    session_code: "CS-2026-002",
+    date: "2026-09-20",
+    sales_id: "u2",
+    sales_name: "Nopal",
+    status: "CLOSED",
+    entries: [
+      { id: "ce3", invoice_id: "i3", invoice_number: "INV-2026-0098", customer_name: "Toko Hanzpro", amount: 600000, method: "TRANSFER", payment_id: "pay2", note: "Transfer BCA", created_at: "2026-09-20T08:00:00" },
+      { id: "ce4", invoice_id: "i4", invoice_number: "INV-2026-0099", customer_name: "Toko Hanzpro", amount: 405000, method: "TRANSFER", payment_id: "pay3", note: "Transfer BCA", created_at: "2026-09-20T10:00:00" },
+    ],
+    total_received: 1005000,
+    total_transfer: 1005000,
+    total_cash: 0,
+    total_giro: 0,
+    created_by: "Finance",
+    created_at: "2026-09-20T07:30:00",
+    closed_at: "2026-09-20T17:00:00",
+  },
+  {
+    id: "cs3",
+    session_code: "CS-2026-003",
+    date: "2026-08-20",
+    sales_id: "u2",
+    sales_name: "Nopal",
+    status: "APPROVED",
+    entries: [
+      { id: "ce5", invoice_id: "i5", invoice_number: "INV-2026-0075", customer_name: "Toko SWD", amount: 970000, method: "CASH", payment_id: "pay4", note: "Setor tunai", created_at: "2026-08-20T08:00:00" },
+      { id: "ce6", invoice_id: "i6", invoice_number: "INV-2026-0076", customer_name: "Toko Bangunan Pak Han", amount: 220000, method: "CASH", payment_id: "pay5", note: "Setor tunai", created_at: "2026-08-20T09:30:00" },
+    ],
+    total_received: 1190000,
+    total_transfer: 0,
+    total_cash: 1190000,
+    total_giro: 0,
+    created_by: "Finance",
+    created_at: "2026-08-20T07:30:00",
+    closed_at: "2026-08-20T16:00:00",
+    approved_by: "Super Admin",
+    approved_at: "2026-08-21T09:00:00",
+  },
 ];
 
 // --- Seed: Purchases & Orders ---

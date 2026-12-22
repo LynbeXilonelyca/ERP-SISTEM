@@ -5,8 +5,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchInput, Select } from "@/components/ui/Input";
 import { Table, Pagination } from "@/components/ui/Table";
 import { InvoiceStatusBadge, PaymentStatusBadge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { Modal } from "@/components/ui/Modal";
+import { InvoiceDetailModal } from "@/components/InvoiceDetailModal";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { useData } from "@/lib/store";
 import { Eye } from "lucide-react";
@@ -189,6 +188,7 @@ export default function InvoicesPage() {
           columns={columns as Parameters<typeof Table>[0]["columns"]}
           data={paginated as unknown as Record<string, unknown>[]}
           rowKey="id"
+          onRowClick={(row) => setDetail(String(row.id))}
         />
         {filtered.length > perPage && (
           <div className="p-4 border-t border-brand-gray-border">
@@ -203,97 +203,7 @@ export default function InvoicesPage() {
         )}
       </div>
 
-      {/* Modal Detail Invoice */}
-      <Modal
-        open={!!detail}
-        onClose={() => setDetail(null)}
-        title={`Detail Invoice — ${detailInvoice?.invoice_number ?? ""}`}
-        size="lg"
-        footer={
-          <Button variant="secondary" onClick={() => setDetail(null)}>
-            Tutup
-          </Button>
-        }
-      >
-        {detailInvoice && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <div className="p-3 bg-brand-bg rounded-xl">
-                <p className="text-xs text-brand-gray-mid">Customer</p>
-                <p className="text-sm font-bold text-brand-black">{detailInvoice.store_name}</p>
-                <p className="text-[10px] text-brand-gray-light">{detailInvoice.customer_name}</p>
-              </div>
-              <div className="p-3 bg-brand-bg rounded-xl">
-                <p className="text-xs text-brand-gray-mid">Sales</p>
-                <p className="text-sm font-bold text-brand-black">{detailInvoice.sales_name}</p>
-              </div>
-              <div className="p-3 bg-brand-bg rounded-xl">
-                <p className="text-xs text-brand-gray-mid">Tanggal</p>
-                <p className="text-sm font-bold text-brand-black">{formatDate(detailInvoice.created_at)}</p>
-              </div>
-              <div className="p-3 bg-brand-yellow/10 rounded-xl">
-                <p className="text-xs text-brand-gray-mid">Total</p>
-                <p className="text-sm font-bold text-brand-black">{formatCurrency(detailInvoice.total)}</p>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[480px]">
-                <thead>
-                  <tr className="border-b border-brand-gray-border">
-                    <th className="table-head text-left py-2 px-3">Produk</th>
-                    <th className="table-head text-right py-2 px-3">Qty</th>
-                    <th className="table-head text-right py-2 px-3">Harga</th>
-                    <th className="table-head text-right py-2 px-3">Subtotal</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detailInvoice.items.length === 0 && (
-                    <tr>
-                      <td colSpan={4} className="py-4 text-center text-xs text-brand-gray-light">
-                        Tidak ada item.
-                      </td>
-                    </tr>
-                  )}
-                  {detailInvoice.items.map((it) => (
-                    <tr key={it.id} className="border-b border-brand-gray-border last:border-0">
-                      <td className="py-2 px-3 text-xs font-semibold text-brand-black">{it.product_name}</td>
-                      <td className="py-2 px-3 text-xs text-right">{it.quantity}</td>
-                      <td className="py-2 px-3 text-xs text-right">{formatCurrency(it.selling_price)}</td>
-                      <td className="py-2 px-3 text-xs font-bold text-right">{formatCurrency(it.subtotal)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="flex justify-end">
-              <div className="w-56 space-y-1 text-xs">
-                <div className="flex justify-between text-brand-gray-mid">
-                  <span>Subtotal</span>
-                  <span>{formatCurrency(detailInvoice.subtotal)}</span>
-                </div>
-                <div className="flex justify-between text-brand-gray-mid">
-                  <span>Diskon</span>
-                  <span>-{formatCurrency(detailInvoice.discount)}</span>
-                </div>
-                <div className="flex justify-between font-bold text-brand-black text-sm pt-1 border-t border-brand-gray-border">
-                  <span>Total</span>
-                  <span>{formatCurrency(detailInvoice.total)}</span>
-                </div>
-                <div className="flex justify-between items-center pt-2">
-                  <span className="text-brand-gray-mid">Status</span>
-                  <InvoiceStatusBadge status={detailInvoice.invoice_status} />
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-brand-gray-mid">Pembayaran</span>
-                  <PaymentStatusBadge status={detailInvoice.payment_status} />
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </Modal>
+      <InvoiceDetailModal invoice={detailInvoice} onClose={() => setDetail(null)} />
     </div>
   );
 }

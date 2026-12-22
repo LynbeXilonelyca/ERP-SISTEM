@@ -7,21 +7,25 @@ import { Table, Pagination } from "@/components/ui/Table";
 import { SessionStatusBadge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
+import { InvoiceDetailModal } from "@/components/InvoiceDetailModal";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { useData } from "@/lib/store";
 import { Plus, Send, Eye } from "lucide-react";
 import type { SalesSession } from "@/types";
 
+// Menu Session hanya menampilkan sesi yang masih berjalan. Sesi yang sudah
+// disetujui/dibatalkan tampil read-only di menu History Sales.
 const STATUS_OPTIONS = [
   { value: "ACTIVE", label: "Aktif" },
   { value: "SUBMITTED", label: "Menunggu Finance" },
   { value: "REVIEWED", label: "Review Finance" },
-  { value: "APPROVED", label: "Disetujui" },
-  { value: "CANCELLED", label: "Dibatalkan" },
 ];
 
+const isOpenSession = (s: SalesSession) =>
+  s.status === "ACTIVE" || s.status === "SUBMITTED" || s.status === "REVIEWED";
+
 export default function SalesSessionsPage() {
-  const { sessions, users, employees, shipping_routes, setDB, addAudit, notify } = useData();
+  const { sessions, invoices, users, employees, shipping_routes, setDB, addAudit, notify } = useData();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
@@ -35,6 +39,7 @@ export default function SalesSessionsPage() {
     kenek_id: "",
   });
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [invoiceDetailId, setInvoiceDetailId] = useState<string | null>(null);
 
   const salesUsers = useMemo(
     () => users.filter((u) => u.role === "SALES" && u.status === "ACTIVE"),
@@ -133,6 +138,7 @@ export default function SalesSessionsPage() {
   const filtered = useMemo(
     () =>
       sessions.filter((s) => {
+        if (!isOpenSession(s)) return false;
         const matchSearch =
           !search ||
           s.session_code.toLowerCase().includes(search.toLowerCase()) ||
@@ -225,25 +231,43 @@ export default function SalesSessionsPage() {
   ];
 
   const detail = detailId ? sessions.find((s) => s.id === detailId) : null;
+  const detailInvoices = detail
+    ? invoices
+        .filter((i) => i.session_id === detail.id)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    : [];
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="History Sesi Penjualan"
-        breadcrumbs={[{ label: "Home", href: "/dashboard" }, { label: "Sales" }, { label: "History" }]}
+        title="Session Penjualan"
+        breadcrumbs={[{ label: "Home", href: "/dashboard" }, { label: "Sales" }, { label: "Session" }]}
         actions={
           <Button icon={<Plus className="w-4 h-4" />} onClick={() => setShowCreate(true)}>
             Buat Sesi
           </Button>
         }
       />
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+      <div className="rounded-2xl border border-brand-gray-border bg-brand-bg/60 px-4 py-3 text-xs text-brand-gray-mid leading-relaxed space-y-1.5">
+        <p>
+          <strong className="text-brand-black">Session Penjualan</strong> adalah wadah kerja
+          penjualan untuk satu sales pada satu periode/bulan. Invoice yang dibuat sales masuk ke
+          session ini agar bisa dipantau dan diproses bersama.
+        </p>
+        <p>
+          Status berjalan: <strong>Aktif</strong> (session masih dipakai),{" "}
+          <strong>Menunggu Finance</strong> (sudah dikirim ke Finance), dan{" "}
+          <strong>Review Finance</strong> (sedang dicek Finance). Setelah{" "}
+          <strong>Disetujui</strong> atau <strong>Dibatalkan</strong>, session pindah ke menu{" "}
+          <strong>History</strong> dan menjadi read-only.
+        </p>
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {[
-          { label: "Total Session", value: sessions.length },
+          { label: "Session Berjalan", value: sessions.filter(isOpenSession).length },
           { label: "Aktif", value: sessions.filter((s) => s.status === "ACTIVE").length },
           { label: "Menunggu Finance", value: sessions.filter((s) => s.status === "SUBMITTED").length },
           { label: "Review Finance", value: sessions.filter((s) => s.status === "REVIEWED").length },
-          { label: "Disetujui", value: sessions.filter((s) => s.status === "APPROVED").length },
         ].map((s) => (
           <div key={s.label} className="card py-3">
             <p className="text-2xl font-bold text-brand-black">{s.value}</p>
@@ -381,9 +405,43 @@ export default function SalesSessionsPage() {
             <DetailRow label="Ditagih" value={formatCurrency(detail.total_collected)} />
             <DetailRow label="Komisi" value={formatCurrency(detail.total_commission)} />
             {detail.bonus_amount > 0 && <DetailRow label="Bonus" value={formatCurrency(detail.bonus_amount)} />}
+
+            <div className="pt-2">
+              <p className="text-xs font-bold text-brand-gray-mid uppercase tracking-wide mb-2">
+                Invoice dalam Session ({detailInvoices.length})
+              </p>
+              <div className="rounded-xl border border-brand-gray-border divide-y divide-brand-gray-border overflow-hidden">
+                {detailInvoices.map((inv) => (
+                  <button
+                    key={inv.id}
+                    onClick={() => setInvoiceDetailId(inv.id)}
+                    className="w-full text-left px-3 py-2.5 flex items-center gap-3 hover:bg-brand-bg transition-colors"
+                  >
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-semibold text-brand-black truncate">{inv.invoice_number}</p>
+                      <p className="text-[10px] text-brand-gray-light">
+                        {inv.store_name} · {formatDate(inv.created_at)} · {inv.payment_status}
+                      </p>
+                    </div>
+                    <p className="text-xs font-bold text-brand-black">{formatCurrency(inv.total)}</p>
+                    <Eye className="w-3.5 h-3.5 text-brand-gray-light" />
+                  </button>
+                ))}
+                {detailInvoices.length === 0 && (
+                  <p className="p-4 text-xs text-brand-gray-light text-center">
+                    Belum ada invoice di session ini.
+                  </p>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </Modal>
+
+      <InvoiceDetailModal
+        invoice={invoiceDetailId ? invoices.find((i) => i.id === invoiceDetailId) ?? null : null}
+        onClose={() => setInvoiceDetailId(null)}
+      />
     </div>
   );
 }

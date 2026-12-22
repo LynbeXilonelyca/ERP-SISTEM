@@ -3,7 +3,6 @@ import Link from "next/link";
 import {
   Bell,
   Menu,
-  Search,
   ChevronDown,
   LogOut,
   User,
@@ -18,12 +17,14 @@ import {
   UserPlus,
   CheckCheck,
   Eraser,
+  RotateCcw,
 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { getInitials, formatDateTime } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
 import { useData } from "@/lib/store";
+import { Button } from "@/components/ui/Button";
 import { useRouter } from "next/navigation";
 
 const iconMap = {
@@ -41,16 +42,22 @@ const topActions = [
   { label: "Dashboard", href: "/dashboard", icon: <LayoutDashboard className="w-3.5 h-3.5" /> },
   { label: "Update Stok", href: "/inventory", icon: <Boxes className="w-3.5 h-3.5" /> },
   { label: "Tambah Produk", href: "/products?new=1", icon: <PackagePlus className="w-3.5 h-3.5" /> },
-  { label: "Approval Session", href: "/finance/billing-history", icon: <ClipboardCheck className="w-3.5 h-3.5" /> },
+  { label: "Approval", href: "/approvals", icon: <ClipboardCheck className="w-3.5 h-3.5" /> },
   { label: "Tambah Customer", href: "/customers?new=1", icon: <UserPlus className="w-3.5 h-3.5" /> },
 ];
 
 export function TopNav({ onToggleSidebar }: TopNavProps) {
   const [showNotif, setShowNotif] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
-  const [search, setSearch] = useState("");
+  const [showReset, setShowReset] = useState(false);
   const { user, logout, hasRole } = useAuth();
-  const { notifications: allNotifications, markNotifRead, markAllNotifRead, clearNotifs } = useData();
+  const {
+    notifications: allNotifications,
+    markNotifRead,
+    markAllNotifRead,
+    clearNotifs,
+    reset,
+  } = useData();
   const router = useRouter();
   const isSuper = hasRole("SUPER_ADMIN");
 
@@ -65,11 +72,21 @@ export function TopNav({ onToggleSidebar }: TopNavProps) {
     router.push("/settings");
   };
 
-  const handleSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter" && search.trim()) {
-      router.push(`/search?q=${encodeURIComponent(search.trim())}`);
-      setSearch("");
-    }
+  const handleReset = () => {
+    reset();
+    setShowReset(false);
+    setShowNotif(false);
+    setShowProfile(false);
+    // Invoice Kirim sekarang tahap Sales. Finance mulai dari Print Tagihan.
+    const destination =
+      user?.role === "FINANCE"
+        ? "/finance/print-tagihan"
+        : user?.role === "SUPER_ADMIN" ||
+          user?.role === "SALES_ADMIN" ||
+          user?.role === "SALES"
+        ? "/sales/invoice-kirim"
+        : "/dashboard";
+    router.push(destination);
   };
 
   return (
@@ -81,19 +98,6 @@ export function TopNav({ onToggleSidebar }: TopNavProps) {
       >
         <Menu className="w-5 h-5" />
       </button>
-
-      {/* Search */}
-      <div className="relative flex-1 max-w-md">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-brand-gray-light" />
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          onKeyDown={handleSearchKey}
-          placeholder="Search invoice, customer, product..."
-          className="w-full bg-brand-bg border border-transparent focus:border-brand-gray-border rounded-xl pl-9 pr-4 py-2 text-sm placeholder-brand-gray-light focus:outline-none focus:ring-2 focus:ring-brand-yellow transition-all"
-        />
-      </div>
 
       {/* Aksi cepat (Top Menu) — Super Admin */}
       {isSuper && (
@@ -113,11 +117,46 @@ export function TopNav({ onToggleSidebar }: TopNavProps) {
 
       <div className="flex-1" />
 
+      {/* Reset data demo */}
+      <div className="relative">
+        <button
+          onClick={() => {
+            setShowReset(!showReset);
+            setShowNotif(false);
+            setShowProfile(false);
+          }}
+          className="p-2 rounded-xl hover:bg-brand-bg text-brand-gray-mid transition-colors"
+          title="Reset data demo"
+          aria-label="Reset data demo"
+        >
+          <RotateCcw className="w-5 h-5" />
+        </button>
+
+        {showReset && (
+          <div className="absolute right-0 top-12 w-72 bg-white rounded-2xl shadow-2xl border border-brand-gray-border p-4 z-40">
+            <p className="text-sm font-bold text-brand-black">Reset Data Demo</p>
+            <p className="text-xs text-brand-gray-mid mt-1 leading-relaxed">
+              Semua data kembali ke kondisi awal: invoice, session, approval, dan pembayaran yang
+              sudah dicoba akan hilang.
+            </p>
+            <div className="flex justify-end gap-2 mt-3">
+              <Button size="sm" variant="secondary" onClick={() => setShowReset(false)}>
+                Batal
+              </Button>
+              <Button size="sm" onClick={handleReset}>
+                Reset Sekarang
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Notification */}
       <div className="relative">
         <button
           onClick={() => {
             setShowNotif(!showNotif);
+            setShowReset(false);
             setShowProfile(false);
           }}
           className="relative p-2 rounded-xl hover:bg-brand-bg text-brand-gray-mid transition-colors"
@@ -189,6 +228,7 @@ export function TopNav({ onToggleSidebar }: TopNavProps) {
           onClick={() => {
             setShowProfile(!showProfile);
             setShowNotif(false);
+            setShowReset(false);
           }}
           className="flex items-center gap-2 px-3 py-1.5 rounded-xl hover:bg-brand-bg transition-colors"
         >

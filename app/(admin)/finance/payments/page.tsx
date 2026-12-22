@@ -4,13 +4,15 @@ import { useState } from "react";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchInput } from "@/components/ui/Input";
 import { Table, Pagination } from "@/components/ui/Table";
+import { InvoiceDetailModal } from "@/components/InvoiceDetailModal";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { useData } from "@/lib/store";
 
 export default function PaymentsPage() {
-  const { payments } = useData();
+  const { payments, invoices } = useData();
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [detailInvoiceId, setDetailInvoiceId] = useState<string | null>(null);
 
   const filtered = payments.filter(
     (p) =>
@@ -69,6 +71,7 @@ export default function PaymentsPage() {
           columns={columns as Parameters<typeof Table>[0]["columns"]}
           data={filtered.slice((page - 1) * perPage, page * perPage) as unknown as Record<string, unknown>[]}
           rowKey="id"
+          onRowClick={(row) => setDetailInvoiceId(String(row.invoice_id))}
         />
         <Pagination
           currentPage={page}
@@ -78,6 +81,11 @@ export default function PaymentsPage() {
           onPageChange={setPage}
         />
       </div>
+
+      <InvoiceDetailModal
+        invoice={detailInvoiceId ? invoices.find((i) => i.id === detailInvoiceId) ?? null : null}
+        onClose={() => setDetailInvoiceId(null)}
+      />
     </div>
   );
 }

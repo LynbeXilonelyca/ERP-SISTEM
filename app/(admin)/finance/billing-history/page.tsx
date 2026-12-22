@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/Button";
 import { Select, Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
+import { InvoiceDetailModal } from "@/components/InvoiceDetailModal";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { useData } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
-import { ClipboardCheck, History as HistoryIcon, CheckCircle2, XCircle, Printer, AlertCircle } from "lucide-react";
+import { ClipboardCheck, History as HistoryIcon, CheckCircle2, XCircle, Printer, AlertCircle, Eye } from "lucide-react";
 
 const statusVariant: Record<string, "warning" | "info" | "success" | "danger" | "gray"> = {
   SUBMITTED: "warning",
@@ -26,6 +27,8 @@ export default function BillingHistoryPage() {
   const [salesFilter, setSalesFilter] = useState("");
   const [monthFilter, setMonthFilter] = useState("");
   const [approveId, setApproveId] = useState<string | null>(null);
+  const [detailSessionId, setDetailSessionId] = useState<string | null>(null);
+  const [invoiceDetailId, setInvoiceDetailId] = useState<string | null>(null);
 
   const isSuper = hasRole("SUPER_ADMIN");
   const isFinance = hasRole("FINANCE");
@@ -55,6 +58,12 @@ export default function BillingHistoryPage() {
   }, [sessions]);
 
   const target = approveId ? sessions.find((s) => s.id === approveId) ?? null : null;
+  const detailSession = detailSessionId ? sessions.find((s) => s.id === detailSessionId) ?? null : null;
+  const detailSessionInvoices = detailSession
+    ? invoices
+        .filter((i) => i.session_id === detailSession.id)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    : [];
 
   // --- Helper komisi per invoice ---
   const paidFor = (invId: string) =>
@@ -283,6 +292,9 @@ export default function BillingHistoryPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-1 justify-end">
+                  <Button size="sm" variant="secondary" icon={<Eye className="w-3.5 h-3.5" />} onClick={() => setDetailSessionId(b.id)}>
+                    Detail
+                  </Button>
                   {isFinance && b.status === "SUBMITTED" && (
                     <Button size="sm" variant="secondary" onClick={() => markReviewed(b.id)}>Review</Button>
                   )}
@@ -307,7 +319,7 @@ export default function BillingHistoryPage() {
           })}
           {rows.length === 0 && (
             <p className="p-8 text-sm text-brand-gray-light text-center">
-              Belum ada session yang diajukan. Sales mengirim session dari menu History.
+              Belum ada session yang diajukan. Sales mengirim session dari menu Session.
             </p>
           )}
         </div>
@@ -352,6 +364,69 @@ export default function BillingHistoryPage() {
           </p>
         </div>
       </Modal>
+
+      <Modal
+        open={!!detailSession}
+        onClose={() => setDetailSessionId(null)}
+        title={detailSession ? `${detailSession.session_code} · ${detailSession.sales_name}` : "Detail Session"}
+        size="lg"
+        footer={<Button variant="secondary" onClick={() => setDetailSessionId(null)}>Tutup</Button>}
+      >
+        {detailSession && (
+          <div className="space-y-3 text-sm">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="p-3 bg-brand-bg rounded-xl">
+                <p className="text-[10px] text-brand-gray-light uppercase">Periode</p>
+                <p className="text-xs font-bold text-brand-black">{detailSession.period}</p>
+              </div>
+              <div className="p-3 bg-brand-bg rounded-xl">
+                <p className="text-[10px] text-brand-gray-light uppercase">Status</p>
+                <Badge variant={statusVariant[detailSession.status] ?? "gray"}>{detailSession.status}</Badge>
+              </div>
+              <div className="p-3 bg-brand-bg rounded-xl">
+                <p className="text-[10px] text-brand-gray-light uppercase">Total</p>
+                <p className="text-xs font-bold text-brand-black">{formatCurrency(detailSession.total_revenue)}</p>
+              </div>
+              <div className="p-3 bg-brand-bg rounded-xl">
+                <p className="text-[10px] text-brand-gray-light uppercase">Ditagih</p>
+                <p className="text-xs font-bold text-green-600">{formatCurrency(detailSession.total_collected)}</p>
+              </div>
+            </div>
+
+            <div>
+              <p className="text-xs font-bold text-brand-gray-mid uppercase tracking-wide mb-2">
+                Invoice dalam Session ({detailSessionInvoices.length})
+              </p>
+              <div className="rounded-xl border border-brand-gray-border divide-y divide-brand-gray-border overflow-hidden">
+                {detailSessionInvoices.map((inv) => (
+                  <button
+                    key={inv.id}
+                    onClick={() => setInvoiceDetailId(inv.id)}
+                    className="w-full text-left px-3 py-2.5 flex items-center gap-3 hover:bg-brand-bg transition-colors"
+                  >
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-semibold text-brand-black truncate">{inv.invoice_number}</p>
+                      <p className="text-[10px] text-brand-gray-light">
+                        {inv.store_name} · {formatDate(inv.created_at)} · {inv.payment_status}
+                      </p>
+                    </div>
+                    <p className="text-xs font-bold text-brand-black">{formatCurrency(inv.total)}</p>
+                    <Eye className="w-3.5 h-3.5 text-brand-gray-light" />
+                  </button>
+                ))}
+                {detailSessionInvoices.length === 0 && (
+                  <p className="p-4 text-xs text-brand-gray-light text-center">Belum ada invoice di session ini.</p>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <InvoiceDetailModal
+        invoice={invoiceDetailId ? invoices.find((i) => i.id === invoiceDetailId) ?? null : null}
+        onClose={() => setInvoiceDetailId(null)}
+      />
     </div>
   );
 }

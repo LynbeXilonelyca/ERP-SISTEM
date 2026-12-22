@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { SearchInput, Select, Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
+import { priceForQuantity } from "@/lib/productPricing";
 import { useData } from "@/lib/store";
 import {
   Package,
@@ -149,7 +150,7 @@ export default function SearchPage() {
           {productResults.map((p) => (
             <Row key={p.id} title={p.name} sub={p.sku + " · " + p.brand_name} right={
               <div className="text-right">
-                <p className="text-sm font-bold text-brand-black">{formatCurrency(p.prices[0]?.price ?? 0)}</p>
+                <p className="text-sm font-bold text-brand-black">{formatCurrency(priceForQuantity(p, "pt0", undefined, 1))}</p>
                 <p className="text-[10px] text-brand-gray-light">{p.category_name}</p>
               </div>
             } />

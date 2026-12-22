@@ -11,11 +11,12 @@ export default function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, initialized } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
 
   useEffect(() => {
+    if (!initialized) return;
     if (!isAuthenticated) {
       router.replace("/login");
       return;
@@ -24,9 +25,9 @@ export default function AdminLayout({
       // Redirect unauthorized user to their home page.
       router.replace(homeForRole(user.role));
     }
-  }, [isAuthenticated, user, pathname, router]);
+  }, [initialized, isAuthenticated, user, pathname, router]);
 
-  if (!isAuthenticated || !user) {
+  if (!initialized || !isAuthenticated || !user) {
     return (
       <div className="min-h-screen bg-brand-bg flex items-center justify-center">
         <div className="flex items-center gap-2 text-brand-gray-mid">

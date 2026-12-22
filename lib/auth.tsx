@@ -20,6 +20,7 @@ type Session = {
 interface AuthContextValue {
   user: User | null;
   isAuthenticated: boolean;
+  initialized: boolean;
   login: (email: string, password: string) => { ok: boolean; error?: string };
   logout: () => void;
   hasRole: (...roles: Role[]) => boolean;
@@ -48,10 +49,12 @@ function loadSession(): Session | null {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
+  const [initialized, setInitialized] = useState(false);
   const router = useRouter();
 
   useEffect(() => {
     setSession(loadSession());
+    setInitialized(true);
   }, []);
 
   const login = useCallback(
@@ -97,7 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, isAuthenticated: !!user, login, logout, hasRole }}
+      value={{ user, isAuthenticated: !!user, initialized, login, logout, hasRole }}
     >
       {children}
     </AuthContext.Provider>

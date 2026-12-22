@@ -6,6 +6,7 @@ import { SearchInput, Select, Input } from "@/components/ui/Input";
 import { Pagination } from "@/components/ui/Table";
 import { Button } from "@/components/ui/Button";
 import { Modal, ConfirmDialog } from "@/components/ui/Modal";
+import { InvoiceDetailModal } from "@/components/InvoiceDetailModal";
 import { InvoiceStatusBadge } from "@/components/ui/Badge";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { useData } from "@/lib/store";
@@ -40,6 +41,7 @@ export default function PurchasingPage() {
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [viewTarget, setViewTarget] = useState<(typeof purchases)[number] | null>(null);
   const [rejectId, setRejectId] = useState<string | null>(null);
+  const [detailInvoiceId, setDetailInvoiceId] = useState<string | null>(null);
 
   const isSuper = hasRole("SUPER_ADMIN");
   const isPurchase = hasRole("PURCHASE_ADMIN");
@@ -463,7 +465,11 @@ export default function PurchasingPage() {
           </div>
           <div className="p-3 space-y-2.5">
             {invoices.map((inv) => (
-              <div key={inv.id} className="rounded-2xl px-4 py-3 bg-brand-bg flex flex-wrap items-center gap-4">
+              <button
+                key={inv.id}
+                onClick={() => setDetailInvoiceId(inv.id)}
+                className="w-full text-left rounded-2xl px-4 py-3 bg-brand-bg flex flex-wrap items-center gap-4 hover:bg-brand-yellow/10 transition-colors"
+              >
                 <div className="min-w-[160px] flex-1">
                   <p className="text-xs font-bold text-brand-black">{inv.invoice_number}</p>
                   <p className="text-[10px] text-brand-gray-light">{formatDate(inv.created_at)}</p>
@@ -481,7 +487,7 @@ export default function PurchasingPage() {
                   <p className="text-sm font-bold text-brand-black">{formatCurrency(inv.total)}</p>
                 </div>
                 <InvoiceStatusBadge status={inv.invoice_status} />
-              </div>
+              </button>
             ))}
             {invoices.length === 0 && <p className="p-8 text-sm text-brand-gray-light text-center">Belum ada invoice.</p>}
           </div>
@@ -696,6 +702,11 @@ export default function PurchasingPage() {
         message="Purchase akan ditolak dan stok tidak berubah. Lanjutkan?"
         confirmLabel="Ya, Tolak"
         variant="danger"
+      />
+
+      <InvoiceDetailModal
+        invoice={detailInvoiceId ? invoices.find((i) => i.id === detailInvoiceId) ?? null : null}
+        onClose={() => setDetailInvoiceId(null)}
       />
     </div>
   );

@@ -6,16 +6,17 @@ import { useAuth } from "@/lib/auth";
 import { homeForRole } from "@/lib/access";
 
 export default function Home() {
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, initialized } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
+    if (!initialized) return;
     if (!isAuthenticated) {
       router.replace("/login");
     } else if (user) {
       router.replace(homeForRole(user.role));
     }
-  }, [isAuthenticated, user, router]);
+  }, [initialized, isAuthenticated, user, router]);
 
   return (
     <div className="min-h-screen bg-brand-bg flex items-center justify-center">

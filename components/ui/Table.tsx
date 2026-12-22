@@ -57,6 +57,7 @@ interface TableProps<T> {
   loading?: boolean;
   emptyMessage?: string;
   rowKey?: keyof T;
+  onRowClick?: (row: T) => void;
 }
 
 export function Table<T extends Record<string, unknown>>({
@@ -68,6 +69,7 @@ export function Table<T extends Record<string, unknown>>({
   loading = false,
   emptyMessage = "No data found.",
   rowKey,
+  onRowClick,
 }: TableProps<T>) {
   return (
     <div className="overflow-x-auto">
@@ -123,8 +125,10 @@ export function Table<T extends Record<string, unknown>>({
                 key={rowKey ? String(row[rowKey]) : idx}
                 className={cn(
                   "border-b border-brand-gray-border transition-colors duration-100",
-                  statusRowColor[rowStatus(row)] ?? "hover:bg-brand-bg"
+                  statusRowColor[rowStatus(row)] ?? "hover:bg-brand-bg",
+                  onRowClick && "cursor-pointer hover:bg-brand-bg"
                 )}
+                onClick={onRowClick ? () => onRowClick(row) : undefined}
               >
                 {columns.map((col) => (
                   <td key={col.key} className={cn("table-cell", col.className)}>

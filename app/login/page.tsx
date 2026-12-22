@@ -68,6 +68,7 @@ export default function LoginPage() {
           <img src="/logo.png" alt="Logo" className="w-16 h-16 object-contain mx-auto mb-4" />
           <h1 className="text-2xl font-bold text-brand-black">ERP Admin</h1>
           <p className="text-sm text-brand-gray-mid mt-1">Distribution Management System</p>
+          <p className="text-[10px] text-brand-gray-light mt-1">Tes update 22 Des 2026</p>
         </div>
 
         {/* Card */}

@@ -1,140 +1,134 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { StatCard } from "@/components/ui/StatCard";
 import { Button } from "@/components/ui/Button";
-import { Table } from "@/components/ui/Table";
-import { InvoiceStatusBadge } from "@/components/ui/Badge";
-import { formatCurrency, formatDate, downloadCSV } from "@/lib/utils";
+import { Badge } from "@/components/ui/Badge";
+import { BillingInvoiceModal } from "@/components/BillingInvoiceModal";
+import { InvoiceDetailModal } from "@/components/InvoiceDetailModal";
+import { formatCurrency, formatDate } from "@/lib/utils";
 import { useData } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
-import { TrendingUp, Banknote, Clock, FileText, Download } from "lucide-react";
+import { invoiceBill, invoiceStage } from "@/lib/invoiceStage";
+import { Check, Eye, Pencil } from "lucide-react";
 
-export default function SalesReportsPage() {
-  const { invoices, payments, customers } = useData();
+// Antrian admin sales: bon yang sudah dicetak dari Invoice Kirim.
+// Edit merapikan coretan sales. Konfirmasi mengirim bon bersih ke Finance dan History.
+export default function SalesApprovalPage() {
+  const { invoices, setDB, notify, addAudit } = useData();
   const { user } = useAuth();
-  const isSuperAdmin = user?.role === "SUPER_ADMIN";
-  const [status, setStatus] = useState("ALL");
+  const [editId, setEditId] = useState<string | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
 
-  const withPaid = invoices.map((inv) => {
-    const paid = payments.filter((p) => p.invoice_id === inv.id).reduce((a, p) => a + (p.amount || 0), 0);
-    return { ...inv, paid, outstanding: Math.max(0, inv.total - paid) };
-  });
+  const rows = useMemo(
+    () =>
+      invoices
+        .filter((inv) => invoiceStage(inv) === "SALES_APPROVAL")
+        .sort((a, b) => (a.created_at || "").localeCompare(b.created_at || "")),
+    [invoices]
+  );
 
-  const filtered = withPaid.filter((i) => status === "ALL" || i.invoice_status === status);
-  const revenue = withPaid.filter((i) => i.invoice_status !== "CANCELLED").reduce((s, i) => s + i.total, 0);
-  const paid = withPaid.reduce((s, i) => s + i.paid, 0);
-  const outstanding = Math.max(0, revenue - paid);
+  const editTarget = editId ? invoices.find((i) => i.id === editId) ?? null : null;
+  const detailTarget = detailId ? invoices.find((i) => i.id === detailId) ?? null : null;
+  const total = rows.reduce((sum, inv) => sum + invoiceBill(inv), 0);
 
-  const income = withPaid
-    .filter((i) => i.invoice_status !== "CANCELLED")
-    .reduce<Record<string, number>>((acc, i) => {
-      acc[i.sales_name] = (acc[i.sales_name] ?? 0) + i.total;
-      return acc;
-    }, {});
-
-  const ranking = Object.entries(income)
-    .map(([name, total]) => ({ name, total }))
-    .sort((a, b) => b.total - a.total)
-    .slice(0, 8);
-
-  const maxRank = Math.max(1, ...ranking.map((r) => r.total));
-
-  const doExport = () => {
-    const rows = filtered.map((i) => ({
-      Invoice: i.invoice_number,
-      Customer: customers.find((c) => c.id === i.customer_id)?.store_name ?? i.store_name,
-      Sales: i.sales_name,
-      Tanggal: formatDate(i.created_at),
-      Status: i.invoice_status,
-      Total: i.total,
-      Dibayar: i.paid,
-      Sisa: i.outstanding,
+  const confirm = (id: string) => {
+    const inv = invoices.find((i) => i.id === id);
+    if (!inv) return;
+    const now = new Date().toISOString();
+    const by = user?.name ?? "Admin Sales";
+    setDB((db) => ({
+      ...db,
+      invoices: db.invoices.map((i) =>
+        i.id === id
+          ? { ...i, sales_approved_at: now, sales_approved_by: by, updated_at: now }
+          : i
+      ),
     }));
-    downloadCSV(rows, "sales-report.csv");
+    addAudit({
+      user_name: by,
+      user_role: user?.role ?? "SALES_ADMIN",
+      action: "APPROVE",
+      module: "INVOICE",
+      record_id: inv.invoice_number,
+      old_value: "SALES_APPROVAL",
+      new_value: "PRINT_TAGIHAN",
+      ip_address: "local",
+      device: "Web",
+    });
+    notify({
+      title: "Bon Dikonfirmasi",
+      message: `${inv.invoice_number} masuk Finance dan History.`,
+      type: "SUCCESS",
+      target_role: "FINANCE",
+    });
   };
-
-  const columns = [
-    {
-      key: "invoice_number",
-      label: "Invoice",
-      render: (_: unknown, row: (typeof withPaid)[0]) => (
-        <div>
-          <p className="text-xs font-bold text-brand-black">{row.invoice_number}</p>
-          <p className="text-[10px] text-brand-gray-light">{formatDate(row.created_at)}</p>
-        </div>
-      ),
-    },
-    { key: "store_name", label: "Customer", render: (v: unknown) => <span className="text-xs text-brand-gray-dark">{String(v)}</span> },
-    { key: "total", label: "Total", render: (v: unknown) => <span className="text-xs font-bold text-brand-black">{formatCurrency(Number(v))}</span> },
-    { key: "paid", label: "Dibayar", render: (v: unknown) => <span className="text-xs text-green-600">{formatCurrency(Number(v))}</span> },
-    {
-      key: "outstanding",
-      label: "Sisa",
-      render: (_: unknown, row: (typeof withPaid)[0]) => (
-        <span className="text-xs text-orange-600">{formatCurrency(row.outstanding)}</span>
-      ),
-    },
-    { key: "invoice_status", label: "Status", render: (v: unknown) => <InvoiceStatusBadge status={String(v)} /> },
-  ];
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Sales Report"
-        breadcrumbs={[{ label: "Home", href: "/dashboard" }, { label: "Sales" }, { label: "Reports" }]}
+        title="Approval"
+        breadcrumbs={[{ label: "Home", href: "/dashboard" }, { label: "Sales" }, { label: "Approval" }]}
       />
 
-      {isSuperAdmin && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard title="Total Revenue" value={formatCurrency(revenue)} icon={<TrendingUp className="w-4 h-4" />} accent />
-          <StatCard title="Total Dibayar" value={formatCurrency(paid)} icon={<Banknote className="w-4 h-4" />} />
-          <StatCard title="Outstanding" value={formatCurrency(outstanding)} icon={<Clock className="w-4 h-4" />} />
-          <StatCard title="Invoice Aktif" value={String(withPaid.filter((i) => i.invoice_status !== "CANCELLED").length)} icon={<FileText className="w-4 h-4" />} />
-        </div>
-      )}
+      <div className="rounded-2xl border border-brand-yellow/50 bg-brand-yellow/10 px-4 py-3 text-xs text-brand-gray-dark">
+        Bon yang dicoret sales dirapikan di sini: edit item, retur, dan barcode. Setelah{" "}
+        <strong>Konfirmasi</strong>, baris hilang dari daftar ini lalu masuk{" "}
+        <strong>Finance → Print Tagihan</strong> dan <strong>Reports → History</strong>.
+      </div>
 
-      <div className="card p-4">
-        <div className="flex items-center justify-between mb-3">
-          <p className="section-title">Ranking Penjualan</p>
-          <Button variant="secondary" icon={<Download className="w-4 h-4" />} onClick={doExport} size="sm">Export CSV</Button>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="card py-3">
+          <p className="text-2xl font-bold text-orange-600">{rows.length}</p>
+          <p className="text-xs text-brand-gray-mid mt-0.5">Menunggu Konfirmasi</p>
         </div>
-        <div className="space-y-3">
-          {ranking.length === 0 && <p className="text-sm text-brand-gray-light">Belum ada data penjualan.</p>}
-          {ranking.map((r, idx) => (
-            <div key={r.name}>
-              <div className="flex items-center justify-between text-xs mb-1">
-                <span className="font-semibold text-brand-black">{idx + 1}. {r.name}</span>
-                <span className="text-brand-gray-mid">{formatCurrency(r.total)}</span>
-              </div>
-              <div className="h-2 bg-brand-bg rounded-full overflow-hidden">
-                <div className="h-full bg-brand-yellow rounded-full" style={{ width: `${(r.total / maxRank) * 100}%` }} />
-              </div>
-            </div>
-          ))}
+        <div className="card py-3">
+          <p className="text-2xl font-bold text-brand-black">{formatCurrency(total)}</p>
+          <p className="text-xs text-brand-gray-mid mt-0.5">Nilai Tagihan</p>
         </div>
       </div>
 
       <div className="card p-0 overflow-hidden">
-        <div className="flex items-center gap-2 p-4 border-b border-brand-gray-border">
-          <select className="form-input w-44" value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="ALL">Semua Status</option>
-            <option value="DRAFT">Draft</option>
-            <option value="CONFIRMED">Confirmed</option>
-            <option value="READY_TO_SHIP">Ready to Ship</option>
-            <option value="SENDING">Sending</option>
-            <option value="DELIVERED">Delivered</option>
-            <option value="CANCELLED">Cancelled</option>
-          </select>
-          <span className="ml-auto text-xs text-brand-gray-light">{filtered.length} invoice</span>
+        <div className="divide-y divide-brand-gray-border">
+          {rows.map((inv) => (
+            <div key={inv.id} className="p-4 flex flex-col md:flex-row md:items-center gap-3">
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-bold text-brand-black">{inv.invoice_number}</p>
+                  <Badge variant="warning">Perlu dirapikan</Badge>
+                </div>
+                <p className="text-[11px] text-brand-gray-mid mt-0.5">
+                  {inv.store_name} · {inv.sales_name} · {formatDate(inv.created_at)}
+                </p>
+                <p className="text-xs font-bold text-brand-black mt-1">{formatCurrency(invoiceBill(inv))}</p>
+              </div>
+              <div className="flex items-center gap-1 justify-end">
+                <button
+                  onClick={() => setDetailId(inv.id)}
+                  className="p-1.5 rounded-lg hover:bg-blue-50 text-brand-gray-mid hover:text-blue-600"
+                  title="Lihat"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                </button>
+                <Button size="sm" variant="secondary" icon={<Pencil className="w-3.5 h-3.5" />} onClick={() => setEditId(inv.id)}>
+                  Edit
+                </Button>
+                <Button size="sm" icon={<Check className="w-3.5 h-3.5" />} onClick={() => confirm(inv.id)}>
+                  Konfirmasi
+                </Button>
+              </div>
+            </div>
+          ))}
+          {rows.length === 0 && (
+            <p className="p-8 text-sm text-brand-gray-light text-center">
+              Tidak ada bon yang menunggu. Invoice muncul di sini setelah Print di Invoice Kirim.
+            </p>
+          )}
         </div>
-        <Table
-          columns={columns as Parameters<typeof Table>[0]["columns"]}
-          data={filtered as Record<string, unknown>[]}
-          rowKey="id"
-        />
       </div>
+
+      <BillingInvoiceModal invoice={editTarget} mode="CLEAN" onClose={() => setEditId(null)} />
+      <InvoiceDetailModal invoice={detailTarget} onClose={() => setDetailId(null)} />
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
 import type {
   User,
   Product,
+  ProductPrice,
   Category,
   Brand,
   Supplier,
@@ -24,12 +25,15 @@ import type {
   SalesOrder,
   CommissionTransaction,
   BillingSession,
+  InvoiceReturn,
   PriceChangeRequest,
   Employee,
   ShippingRoute,
   AppSettings,
   AuditLog,
   Notification,
+  CollectionSession,
+  CollectionReport,
 } from "@/types";
 import {
   seedUsers,
@@ -52,7 +56,9 @@ import {
   seedAuditLogs,
   seedNotifications,
   seedPriceChangeRequests,
+  seedCollectionSessions,
 } from "./seed";
+import { minQtyOf } from "@/lib/productPricing";
 import { cn } from "@/lib/utils";
 
 type DB = {
@@ -72,6 +78,9 @@ type DB = {
   shipping_routes: ShippingRoute[];
   commissions: CommissionTransaction[];
   billing_sessions: BillingSession[];
+  invoice_returns: InvoiceReturn[];
+  collection_sessions: CollectionSession[];
+  collection_reports: CollectionReport[];
   price_change_requests: PriceChangeRequest[];
   settings: AppSettings;
   movements: StockMovement[];
@@ -79,7 +88,17 @@ type DB = {
   notifications: Notification[];
 };
 
-const STORAGE_KEY = "erp_admin_db_v8";
+// Naik versi saat struktur invoice berubah (tahap print tagihan & session).
+// Tanpa ini browser dengan data lama tetap memakai seed lama sehingga menu
+// Print Tagihan / Buat Tagihan terlihat kosong dan perubahan tidak tampak.
+const STORAGE_KEY = "erp_admin_db_v12";
+
+// Sesi penerimaan disimpan maksimal 2 tahun, lalu terhapus otomatis.
+const RETENTION_MS = 2 * 365 * 24 * 60 * 60 * 1000;
+function pruneCollectionSessions(list: CollectionSession[]): CollectionSession[] {
+  const cutoff = Date.now() - RETENTION_MS;
+  return list.filter((s) => new Date(s.date).getTime() >= cutoff);
+}
 
 export type ToastItem = {
   id: string;
@@ -124,6 +143,9 @@ const initialDB: DB = {
   shipping_routes: seedShippingRoutes,
   commissions: seedCommissions,
   billing_sessions: [],
+  invoice_returns: [],
+  collection_sessions: seedCollectionSessions,
+  collection_reports: [],
   price_change_requests: seedPriceChangeRequests,
   settings: seedSettings,
   movements: seedMovements,
@@ -133,15 +155,104 @@ const initialDB: DB = {
 
 const DataContext = createContext<DataContextValue | undefined>(undefined);
 
+function normalizePriceList(list: ProductPrice[] | undefined): ProductPrice[] {
+  return (list ?? []).map((price) => ({
+    ...price,
+    // Data sebelum fitur tier hanya punya satu harga per payment term.
+    min_quantity: minQtyOf(price),
+  }));
+}
+
+function migrateProduct(p: Product): Product {
+  const base = normalizePriceList(p.prices);
+  const fromTerm = (legacy?: number) =>
+    base.map((price) => ({
+      ...price,
+      price: legacy && legacy > 0 ? legacy : price.price,
+    }));
+  return {
+    ...p,
+    prices: base,
+    freelance_prices:
+      p.freelance_prices && p.freelance_prices.length > 0
+        ? normalizePriceList(p.freelance_prices)
+        : fromTerm(p.freelance_price),
+    distributor_prices:
+      p.distributor_prices && p.distributor_prices.length > 0
+        ? normalizePriceList(p.distributor_prices)
+        : fromTerm(p.distributor_price),
+  };
+}
+
+function migrateInvoice(inv: Invoice): Invoice {
+  const alreadyClean = !!(inv.tagihan_printed_at || inv.sent_at || inv.billing_session_id);
+  return {
+    ...inv,
+    print_count: inv.print_count ?? 0,
+    return_amount: inv.return_amount ?? 0,
+    // Invoice yang sudah melewati tahap lama dianggap bon bersih,
+    // supaya tidak kembali mengantri di Approval admin sales.
+    sales_approved_at:
+      inv.sales_approved_at ??
+      (alreadyClean ? inv.printed_at || inv.tagihan_printed_at || inv.updated_at : undefined),
+    sales_approved_by: inv.sales_approved_by,
+  };
+}
+
+// Data session lama (sebelum revisi) tidak memiliki invoice_ids dan memakai
+// status yang berbeda. Data lama dibuang agar halaman session baru tidak
+// membaca shape yang salah.
+function migrateBillingSessions(list: unknown): BillingSession[] {
+  if (!Array.isArray(list)) return [];
+  const validStatus = ["DRAFT", "ONGOING", "COMPLETED", "APPROVED"];
+  return (list as BillingSession[])
+    .filter(
+      (s) =>
+        s &&
+        typeof s === "object" &&
+        Array.isArray(s.invoice_ids) &&
+        validStatus.includes(s.status)
+    )
+    .map((s) => ({
+      ...s,
+      // Session lama berstatus ONGOING langsung mengunci invoice saat dibuat.
+      // Sekarang semua session dimulai sebagai DRAFT, jadi samakan perilakunya.
+      status: s.status === "ONGOING" ? ("DRAFT" as const) : s.status,
+      total_invoices: s.total_invoices ?? s.invoice_ids.length,
+      total_amount: s.total_amount ?? 0,
+      total_return: s.total_return ?? 0,
+      total_bill: s.total_bill ?? 0,
+    }));
+}
+
 function loadDB(): DB {
   if (typeof window === "undefined") return initialDB;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return initialDB;
     const parsed = JSON.parse(raw);
+    const billingSessions = migrateBillingSessions(parsed.billing_sessions);
+    // Draft (termasuk session lama ONGOING) belum boleh mengunci invoice.
+    const draftSessionIds = new Set(
+      billingSessions.filter((s) => s.status === "DRAFT").map((s) => s.id)
+    );
     return {
       ...initialDB,
       ...parsed,
+      products: (parsed.products ?? initialDB.products).map(migrateProduct),
+      invoices: ((parsed.invoices ?? initialDB.invoices) as Invoice[])
+        .map(migrateInvoice)
+        .map((i: Invoice) =>
+          i.billing_session_id && draftSessionIds.has(i.billing_session_id)
+            ? { ...i, billing_session_id: undefined }
+            : i
+        ),
+      billing_sessions: billingSessions,
+      invoice_returns: parsed.invoice_returns ?? [],
+      collection_sessions: pruneCollectionSessions(
+        parsed.collection_sessions ?? initialDB.collection_sessions
+      ),
+      collection_reports: parsed.collection_reports ?? [],
       notifications: (parsed.notifications ?? []).filter(
         (n: Notification) => n.target_role
       ),
@@ -153,18 +264,23 @@ function loadDB(): DB {
 
 export function DataProvider({ children }: { children: ReactNode }) {
   const [db, setDb] = useState<DB>(initialDB);
+  // Jangan menulis ke localStorage sebelum data lama selesai dibaca,
+  // supaya refresh tidak menimpa data tersimpan dengan seed.
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     setDb(loadDB());
+    setLoaded(true);
   }, []);
 
   useEffect(() => {
+    if (!loaded) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
     } catch {
       /* ignore */
     }
-  }, [db]);
+  }, [db, loaded]);
 
   const setDB = useCallback((updater: (db: DB) => DB) => {
     setDb((prev) => updater(prev));

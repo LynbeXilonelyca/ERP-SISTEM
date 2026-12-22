@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Badge, InvoiceStatusBadge, PaymentStatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { InvoiceDetailModal } from "@/components/InvoiceDetailModal";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import { cn, formatCurrency, isCustomerCutOff } from "@/lib/utils";
 import { useData } from "@/lib/store";
@@ -221,6 +222,7 @@ export default function DashboardPage() {
 
   // --- Form customer baru ---
   const [showCustomer, setShowCustomer] = useState(false);
+  const [detailInvoiceId, setDetailInvoiceId] = useState<string | null>(null);
   const [custForm, setCustForm] = useState({
     store_name: "",
     owner_name: "",
@@ -682,7 +684,11 @@ export default function DashboardPage() {
           </div>
           <div className="divide-y divide-brand-gray-border">
             {recentInvoices.map((inv) => (
-              <div key={inv.id} className="py-2">
+              <button
+                key={inv.id}
+                onClick={() => setDetailInvoiceId(inv.id)}
+                className="w-full text-left py-2 px-1 rounded-lg hover:bg-brand-bg transition-colors"
+              >
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-semibold text-brand-black">{inv.invoice_number}</p>
                   <span className="text-xs font-bold text-brand-black">{formatCurrency(inv.total)}</span>
@@ -694,7 +700,7 @@ export default function DashboardPage() {
                     <PaymentStatusBadge status={inv.payment_status} />
                   </div>
                 </div>
-              </div>
+              </button>
             ))}
           </div>
           <p className="text-[10px] text-brand-gray-light mt-2 text-right">{invoices.length} total invoice</p>
@@ -750,6 +756,11 @@ export default function DashboardPage() {
           </div>
         </div>
       </Modal>
+
+      <InvoiceDetailModal
+        invoice={detailInvoiceId ? invoices.find((i) => i.id === detailInvoiceId) ?? null : null}
+        onClose={() => setDetailInvoiceId(null)}
+      />
     </div>
   );
 }

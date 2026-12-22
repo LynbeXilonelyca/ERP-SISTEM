@@ -1,7 +1,7 @@
 # ERP Admin — Panduan Uji Alur Lengkap (Root Flow)
 
 Panduan ini melacak sistem dari **master data** sampai **laporan & komisi**.
-Semua data tersimpan di `localStorage` browser (`erp_admin_db_v3`) — Anda BEBAS ganti akun
+Semua data tersimpan di `localStorage` browser (`erp_admin_db_v12`) — Anda BEBAS ganti akun
 logout/login di browser yang sama, data tidak hilang. Untuk mengulang demo dari nol,
 buka **Settings → Reset Data** (sebagai Super Admin).
 

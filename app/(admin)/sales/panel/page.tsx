@@ -8,6 +8,7 @@ import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Badge, InvoiceStatusBadge, DeliveryProofBadge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
 import { formatCurrency, formatDate, isCustomerCutOff, marginInfo, cn } from "@/lib/utils";
+import { priceForQuantity } from "@/lib/productPricing";
 import { useData } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
 import {
@@ -176,16 +177,11 @@ export default function SalesPanelPage() {
   }, [selectedCust]);
 
   const productOf = (id: string) => activeProducts.find((p) => p.id === id);
-  const priceFor = (product: Product, term: string) => {
-    const custType = selectedCust?.customer_type;
-    if (custType === "RESELLER" && product.freelance_price) return product.freelance_price;
-    if (custType === "DISTRIBUTOR" && product.distributor_price) return product.distributor_price;
-    const price = product.prices.find((p) => p.payment_term_id === term);
-    return price?.price ?? product.prices[0]?.price ?? 0;
-  };
+  const priceFor = (product: Product, term: string, qty = 1) =>
+    priceForQuantity(product, term, selectedCust?.customer_type, qty);
   const subtotal = lineItems.reduce((acc, li) => {
     const p = productOf(li.productId);
-    return acc + (p ? priceFor(p, selectedTerm) * (li.qty || 0) : 0);
+    return acc + (p ? priceFor(p, selectedTerm, li.qty || 1) * (li.qty || 0) : 0);
   }, 0);
   const total = Math.max(0, subtotal - (discount || 0));
   const isInvoiceValid =
@@ -204,7 +200,7 @@ export default function SalesPanelPage() {
       .filter((li) => li.productId && (li.qty || 0) > 0)
       .map((li, i) => {
         const p = productOf(li.productId)!;
-        const price = priceFor(p, selectedTerm);
+        const price = priceFor(p, selectedTerm, li.qty || 1);
         return {
           id: `ii${Date.now()}-${i}`,
           product_id: p.id,
@@ -212,7 +208,7 @@ export default function SalesPanelPage() {
           sku: p.sku,
           quantity: li.qty,
           cost_at_transaction: p.cost_price,
-          standard_price: p.prices[0]?.price ?? price,
+          standard_price: priceForQuantity(p, selectedTerm, undefined, 1),
           selling_price: price,
           subtotal: price * li.qty,
           payment_term: selectedTerm,
@@ -279,6 +275,7 @@ export default function SalesPanelPage() {
   const curInvoice = awaitingInvoices.find((i) => i.id === curId) ?? null;
   const curTerm =
     curInvoice?.items?.[0]?.payment_term ?? curInvoice?.payment_term_id ?? "";
+  const reviewCustomerType = myCustomers.find((c) => c.id === curInvoice?.customer_id)?.customer_type;
 
   // Editor item (Sales Admin) — muat ulang saat invoice dipilih
   const [reviewItems, setReviewItems] = useState<InvoiceItem[]>([]);
@@ -317,13 +314,21 @@ export default function SalesPanelPage() {
 
   const changeReviewQty = (idx: number, qty: number) =>
     setReviewItems((prev) =>
-      prev.map((it, i) => (i === idx ? { ...it, quantity: qty, subtotal: it.selling_price * qty } : it))
+      prev.map((it, i) => {
+        if (i !== idx) return it;
+        const p = productOf(it.product_id);
+        const price = p
+          ? priceForQuantity(p, it.payment_term || curTerm, reviewCustomerType, qty)
+          : it.selling_price;
+        return { ...it, quantity: qty, selling_price: price, subtotal: price * qty };
+      })
     );
   const removeReviewItem = (idx: number) => setReviewItems((prev) => prev.filter((_, i) => i !== idx));
   const addReviewItem = () => {
     const p = activeProducts.find((x) => x.id === addProductId);
     if (!p) return;
-    const sell = p.prices.find((pp) => pp.payment_term_id === curTerm)?.price ?? p.prices[0]?.price ?? 0;
+    const qty = p.minimum_order || 1;
+    const sell = priceForQuantity(p, curTerm, reviewCustomerType, qty);
     setReviewItems((prev) => [
       ...prev,
       {
@@ -331,11 +336,11 @@ export default function SalesPanelPage() {
         product_id: p.id,
         product_name: p.name,
         sku: p.sku,
-        quantity: p.minimum_order || 1,
+        quantity: qty,
         cost_at_transaction: p.cost_price,
-        standard_price: p.prices[0]?.price ?? sell,
+        standard_price: priceForQuantity(p, curTerm, undefined, 1),
         selling_price: sell,
-        subtotal: sell * (p.minimum_order || 1),
+        subtotal: sell * qty,
         payment_term: curTerm,
       },
     ]);
@@ -732,7 +737,7 @@ export default function SalesPanelPage() {
               <div className="space-y-2">
                 {lineItems.map((li, idx) => {
                   const p = productOf(li.productId);
-                  const price = p ? priceFor(p, selectedTerm) : 0;
+                  const price = p ? priceFor(p, selectedTerm, li.qty || 1) : 0;
                   const margin = p ? marginInfo(price, p.cost_price) : null;
                   return (
                     <div key={idx} className="space-y-1">
@@ -743,7 +748,7 @@ export default function SalesPanelPage() {
                           onChange={(e) => updateLine(idx, { productId: e.target.value })}
                           options={activeProducts.map((pr) => ({
                             value: pr.id,
-                            label: `${pr.name} — ${formatCurrency(priceFor(pr, selectedTerm))}`,
+                            label: `${pr.name} — ${formatCurrency(priceFor(pr, selectedTerm, 1))} / ${pr.sku}`,
                           }))}
                         />
                         <Input
@@ -923,7 +928,7 @@ export default function SalesPanelPage() {
                         onChange={(e) => setAddProductId(e.target.value)}
                         options={activeProducts.map((p) => ({
                           value: p.id,
-                          label: `${p.name} — ${formatCurrency(p.prices.find((pp) => pp.payment_term_id === curTerm)?.price ?? p.prices[0]?.price ?? 0)}`,
+                          label: `${p.name} — ${formatCurrency(priceForQuantity(p, curTerm, reviewCustomerType, p.minimum_order || 1))}`,
                         }))}
                       />
                       <Button variant="secondary" icon={<Plus className="w-4 h-4" />} onClick={addReviewItem} disabled={!addProductId}>
@@ -1305,7 +1310,7 @@ export default function SalesPanelPage() {
                 return p ? (
                   <div key={i} className="flex justify-between">
                     <span>{p.name} × {li.qty}</span>
-                    <span className="font-semibold">{formatCurrency(priceFor(p, selectedTerm) * li.qty)}</span>
+                    <span className="font-semibold">{formatCurrency(priceFor(p, selectedTerm, li.qty) * li.qty)}</span>
                   </div>
                 ) : null;
               })}

@@ -101,6 +101,9 @@ export interface ProductPrice {
   payment_term_label: string;
   price: number;
   effective_from: string;
+  // Harga berlaku mulai quantity ini (tier). Data lama tanpa field ini
+  // dianggap sebagai tier pertama, yaitu min_quantity = 1.
+  min_quantity?: number;
 }
 
 export interface Product {
@@ -119,9 +122,15 @@ export interface Product {
   multiple_order: number;
   warning_stock: number;
   cost_price: number;
+  // Harga aktif hanya freelance_prices dan distributor_prices.
+  // prices adalah field lama yang tidak dipakai lagi untuk perhitungan;
+  // disimpan kosong pada produk baru dan hanya dibaca saat migrasi data lama.
   prices: ProductPrice[];
-  freelance_price: number;
-  distributor_price: number;
+  freelance_prices: ProductPrice[];
+  distributor_prices: ProductPrice[];
+  // Nilai lama tetap disimpan sebagai fallback data sebelum migrasi.
+  freelance_price?: number;
+  distributor_price?: number;
   status: "ACTIVE" | "INACTIVE";
   image_url?: string;
   created_at: string;
@@ -316,6 +325,21 @@ export interface Invoice {
   due_date?: string;
   printed_at?: string;
   printed_by?: string;
+  // Diisi admin sales saat bon yang dicoret sales sudah dirapikan dan dikonfirmasi.
+  // Setelah ini invoice masuk Finance (bon bersih) dan History.
+  sales_approved_at?: string;
+  sales_approved_by?: string;
+  // Tahap penagihan:
+  // print_count = 0                                  -> Invoice Kirim (Belum Print)
+  // print_count > 0 && !tagihan_printed_at           -> Print Tagihan
+  // tagihan_printed_at terisi && !sent_at            -> Buat Tagihan
+  // sent_at terisi                                   -> History
+  tagihan_printed_at?: string;
+  tagihan_printed_by?: string;
+  sent_at?: string;
+  sent_by?: string;
+  billing_session_id?: string;
+  return_amount?: number;
     print_count: number;
     notes?: string;
     change_note?: string;
@@ -370,20 +394,120 @@ export interface Payment {
   created_at: string;
 }
 
+// --- Retur Invoice ---
+// Retur disimpan sebagai saldo. Satu retur hanya boleh dilampirkan satu kali
+// ke invoice yang nominalnya mencukupi.
+export type InvoiceReturnStatus = "AVAILABLE" | "USED";
+
+export interface InvoiceReturn {
+  id: string;
+  customer_id: string;
+  customer_name: string;
+  invoice_id?: string;
+  invoice_number?: string;
+  amount: number;
+  used_amount: number;
+  remaining_amount: number;
+  status: InvoiceReturnStatus;
+  note?: string;
+  created_by: string;
+  created_at: string;
+  attached_at?: string;
+}
+
+// --- Billing Session (Session Penagihan) ---
+// Dibuat dari hasil filter Buat Tagihan (Sales + Bulan + Hari jatuh tempo).
+// DRAFT = baru dibuka dari Mulai Session; invoice belum terkunci dan masih
+// tampil di Buat Tagihan. ONGOING hanya dipakai data lama dan ikut dibersihkan
+// saat migrasi. Invoice benar-benar masuk session saat status COMPLETED.
+export type BillingSessionStatus = "DRAFT" | "ONGOING" | "COMPLETED" | "APPROVED";
+
 export interface BillingSession {
-    id: string;
-    session_id: string;
-    session_code: string;
-    sales_name: string;
-    total_invoices: number;
-    total_amount: number;
-    paid_amount: number;
-    outstanding: number;
-    status: "PENDING" | "REVIEWED" | "APPROVED" | "REJECTED";
-    total_commission?: number;
-    created_at: string;
-    approved_at?: string;
-  }
+  id: string;
+  session_code: string;
+  sales_id?: string;
+  sales_name: string;
+  period: string; // YYYY-MM (bulan jatuh tempo)
+  day_label: string; // nama hari jatuh tempo / "Semua Hari"
+  due_date_filter?: string;
+  invoice_ids: string[];
+  total_invoices: number;
+  total_amount: number;
+  total_return: number;
+  total_bill: number;
+  status: BillingSessionStatus;
+  created_by: string;
+  created_at: string;
+  completed_at?: string;
+  approved_at?: string;
+  approved_by?: string;
+}
+
+// --- Collection Session (Sesi Penerimaan Uang) ---
+// Satu sesi = satu tanggal buka penerimaan. Dalam satu sesi bisa ada
+// banyak pembayaran (toko bayar cepat / cash / transfer / giro).
+export type PaymentMethod = "TRANSFER" | "CASH" | "GIRO";
+
+export interface CollectionEntry {
+  id: string;
+  invoice_id: string;
+  invoice_number: string;
+  customer_name: string;
+  amount: number;
+  method: PaymentMethod;
+  payment_id?: string;
+  note?: string;
+  // Foto bukti, wajib untuk pembayaran Giro.
+  proof_url?: string;
+  created_at: string;
+}
+
+export type CollectionSessionStatus = "OPEN" | "CLOSED" | "APPROVED";
+
+export interface CollectionSession {
+  id: string;
+  session_code: string;
+  date: string; // YYYY-MM-DD
+  sales_id?: string;
+  sales_name?: string;
+  status: CollectionSessionStatus;
+  entries: CollectionEntry[];
+  total_received: number;
+  total_transfer: number;
+  total_cash: number;
+  total_giro: number;
+  created_by: string;
+  created_at: string;
+  closed_at?: string;
+  approved_by?: string;
+  approved_at?: string;
+  note?: string;
+  // Terisi saat sesi sudah digabung ke rangkuman yang dikirim ke Super Admin.
+  report_id?: string;
+}
+
+// Rangkuman penagihan mingguan yang dikirim Finance ke Super Admin.
+// Komisi sales baru dihitung setelah rangkuman ini disetujui.
+export type CollectionReportStatus = "PENDING" | "APPROVED" | "REJECTED";
+
+export interface CollectionReport {
+  id: string;
+  report_code: string;
+  session_ids: string[];
+  invoice_ids: string[];
+  sales_names: string[];
+  total_tagihan: number;
+  total_cash: number;
+  total_giro: number;
+  total_transfer: number;
+  total_received: number;
+  status: CollectionReportStatus;
+  created_by: string;
+  created_at: string;
+  approved_by?: string;
+  approved_at?: string;
+  note?: string;
+}
 
 // --- Commission ---
 export type CommissionStatus =

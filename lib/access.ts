@@ -14,18 +14,27 @@ export const routeAccess: Record<string, Role[]> = {
   "/inventory/movements": ["SUPER_ADMIN", "SALES_ADMIN", "PURCHASE_ADMIN"],
   "/inventory/low-stock": ["SUPER_ADMIN", "SALES_ADMIN", "PURCHASE_ADMIN"],
   "/customers": ["SUPER_ADMIN", "SALES_ADMIN", "SHIPPING_ADMIN"],
+  // Invoice Kirim masih tahap Sales (belum print), bukan menu Finance.
+  "/sales/invoice-kirim": ["SUPER_ADMIN", "SALES_ADMIN", "SALES"],
   "/sales/invoices": ["SUPER_ADMIN", "SALES_ADMIN"],
   "/sales/panel": ["SALES", "SALES_ADMIN", "SUPER_ADMIN", "SHIPPING_ADMIN", "FINANCE"],
   "/sales/sessions": ["SUPER_ADMIN", "SALES_ADMIN", "FINANCE"],
-  "/sales/reports": ["SUPER_ADMIN", "SALES_ADMIN", "FINANCE"],
+  // History Sales hanya pembacaan; sesi aktif dikelola di /sales/sessions.
+  "/sales/history": ["SUPER_ADMIN", "SALES_ADMIN", "FINANCE"],
+  "/sales/reports": ["SUPER_ADMIN", "SALES_ADMIN"],
   "/purchasing": ["SUPER_ADMIN", "PURCHASE_ADMIN"],
   "/purchasing/approvals": ["SUPER_ADMIN"],
   "/suppliers": ["SUPER_ADMIN", "PURCHASE_ADMIN"],
   "/search": [],
-  "/finance/billing": ["SUPER_ADMIN", "FINANCE"],
-  "/finance/billing-history": ["SUPER_ADMIN", "FINANCE"],
-  "/finance/payments": ["SUPER_ADMIN", "FINANCE"],
-  "/finance/outstanding": ["SUPER_ADMIN", "FINANCE"],
+  "/finance/print-tagihan": ["SUPER_ADMIN", "FINANCE"],
+  "/finance/approval-session": ["SUPER_ADMIN"],
+  "/finance/billing": ["SUPER_ADMIN"],
+  // History hanya untuk Admin dan read-only.
+  "/finance/history": ["SUPER_ADMIN", "FINANCE", "SALES_ADMIN"],
+  "/finance/collections": ["SUPER_ADMIN", "FINANCE"],
+  "/finance/billing-history": ["SUPER_ADMIN"],
+  "/finance/payments": ["SUPER_ADMIN"],
+  "/finance/outstanding": ["SUPER_ADMIN"],
   "/commission": ["SUPER_ADMIN", "FINANCE"],
   "/commission/settlement": ["SUPER_ADMIN", "FINANCE"],
   "/commission/adjustments": ["SUPER_ADMIN", "FINANCE"],
@@ -63,7 +72,8 @@ export function homeForRole(role: Role): string {
     case "SHIPPING_ADMIN":
       return "/sales/panel";
     case "FINANCE":
-      return "/finance/billing";
+      // Finance mulai dari invoice yang sudah dicetak Sales.
+      return "/finance/print-tagihan";
     case "PURCHASE_ADMIN":
       return "/purchasing";
     case "SALES":

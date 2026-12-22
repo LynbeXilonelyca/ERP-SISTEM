@@ -12,8 +12,27 @@ import { cn, formatCurrency, marginInfo } from "@/lib/utils";
 import { useData } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
 import { paymentTerms } from "@/lib/seed";
-import { Plus, Pencil, Star, AlertTriangle } from "lucide-react";
-import type { Product, InventoryItem } from "@/types";
+import { minQtyOf, priceForQuantity, QUANTITY_TIERS } from "@/lib/productPricing";
+import { Plus, Pencil, Star, AlertTriangle, Trash2 } from "lucide-react";
+import type { Product, ProductPrice, InventoryItem } from "@/types";
+
+type PriceKind = "freelance_prices" | "distributor_prices";
+
+type PriceTier = {
+  id: string;
+  min_quantity: number;
+  freelance_prices: Record<string, number>;
+  distributor_prices: Record<string, number>;
+};
+
+const emptyTier = (minQuantity: number, id = `tier-${minQuantity}`): PriceTier => ({
+  id,
+  min_quantity: minQuantity,
+  freelance_prices: {},
+  distributor_prices: {},
+});
+
+const defaultTiers = (): PriceTier[] => QUANTITY_TIERS.map((qty) => emptyTier(qty));
 
 type Draft = {
   id: string;
@@ -31,9 +50,7 @@ type Draft = {
   multiple_order: number;
   warning_stock: number;
   cost_price: number;
-  prices: Record<string, number>;
-  freelance_price: number;
-  distributor_price: number;
+  tiers: PriceTier[];
   status: "ACTIVE" | "INACTIVE";
   image_url?: string;
   created_at: string;
@@ -105,9 +122,7 @@ export default function ProductsPage() {
       multiple_order: 1,
       warning_stock: 20,
       cost_price: 0,
-      prices: {},
-      freelance_price: 0,
-      distributor_price: 0,
+      tiers: defaultTiers(),
       status: "ACTIVE",
       image_url: "",
       created_at: new Date().toISOString(),
@@ -127,8 +142,33 @@ export default function ProductsPage() {
 
   const openEdit = (p: Product) => {
     setEditing(p);
-    const priceMap: Record<string, number> = {};
-    p.prices.forEach((x) => (priceMap[x.payment_term_id] = x.price));
+    const lists = [p.freelance_prices, p.distributor_prices];
+    const quantities = Array.from(
+      new Set([
+        ...QUANTITY_TIERS,
+        ...lists.flatMap((list) => (list ?? []).map(minQtyOf)),
+      ])
+    ).sort((a, b) => a - b);
+
+    const mapFor = (list: ProductPrice[] | undefined, legacy?: number) => {
+      const result: Record<number, Record<string, number>> = {};
+      quantities.forEach((qty) => {
+        const termMap: Record<string, number> = {};
+        paymentTerms.forEach((pt) => {
+          const inTerm = (list ?? []).filter((x) => x.payment_term_id === pt.id);
+          const exact = inTerm.find((x) => minQtyOf(x) === qty);
+          const fallback =
+            inTerm.find((x) => minQtyOf(x) === 1) ?? inTerm[0];
+          termMap[pt.id] = exact?.price ?? fallback?.price ?? legacy ?? 0;
+        });
+        result[qty] = termMap;
+      });
+      return result;
+    };
+
+    const freelanceMap = mapFor(p.freelance_prices, p.freelance_price);
+    const distributorMap = mapFor(p.distributor_prices, p.distributor_price);
+
     setDraft({
       id: p.id,
       sku: p.sku,
@@ -145,9 +185,11 @@ export default function ProductsPage() {
       multiple_order: p.multiple_order,
       warning_stock: p.warning_stock,
       cost_price: p.cost_price,
-      prices: priceMap,
-      freelance_price: p.freelance_price ?? 0,
-      distributor_price: p.distributor_price ?? 0,
+      tiers: quantities.map((qty) => ({
+        ...emptyTier(qty),
+        freelance_prices: freelanceMap[qty],
+        distributor_prices: distributorMap[qty],
+      })),
       status: p.status,
       image_url: p.image_url ?? "",
       created_at: p.created_at,
@@ -181,8 +223,67 @@ export default function ProductsPage() {
     setDraft((d) => (d ? { ...d, sub_category_id: id, sub_category_name: sc?.name ?? "" } : d));
   };
 
-  const setPrice = (termId: string, value: string) => {
-    setDraft((d) => (d ? { ...d, prices: { ...d.prices, [termId]: Number(value) } } : d));
+  const priceKeyOf = (kind: "freelance" | "distributor"): PriceKind =>
+    kind === "distributor" ? "distributor_prices" : "freelance_prices";
+
+  const setPrice = (
+    kind: "freelance" | "distributor",
+    tierIndex: number,
+    termId: string,
+    value: string
+  ) => {
+    const key = priceKeyOf(kind);
+    setDraft((d) => {
+      if (!d) return d;
+      return {
+        ...d,
+        tiers: d.tiers.map((tier, i) =>
+          i === tierIndex
+            ? { ...tier, [key]: { ...tier[key], [termId]: Number(value) || 0 } }
+            : tier
+        ),
+      };
+    });
+  };
+
+  const setTierQty = (tierIndex: number, value: string) => {
+    setDraft((d) => {
+      if (!d) return d;
+      return {
+        ...d,
+        tiers: d.tiers.map((tier, i) =>
+          i === tierIndex
+            ? { ...tier, min_quantity: Math.max(1, Math.floor(Number(value)) || 1) }
+            : tier
+        ),
+      };
+    });
+  };
+
+  const addTier = () => {
+    setDraft((d) => {
+      if (!d) return d;
+      const last = d.tiers[d.tiers.length - 1];
+      const nextQty = last ? last.min_quantity + 100 : 1;
+      return {
+        ...d,
+        tiers: [
+          ...d.tiers,
+          {
+            id: `tier-${Date.now()}`,
+            min_quantity: nextQty,
+            freelance_prices: { ...last?.freelance_prices },
+            distributor_prices: { ...last?.distributor_prices },
+          },
+        ],
+      };
+    });
+  };
+
+  const removeTier = (tierIndex: number) => {
+    setDraft((d) =>
+      d && d.tiers.length > 1 ? { ...d, tiers: d.tiers.filter((_, i) => i !== tierIndex) } : d
+    );
   };
 
   const subOptions = draft
@@ -230,12 +331,36 @@ export default function ProductsPage() {
 
   const save = () => {
     if (!draft || !draft.name || !draft.sku) return;
-    const prices = paymentTerms.map((pt) => ({
-      payment_term_id: pt.id,
-      payment_term_label: pt.label,
-      price: draft.prices[pt.id] ?? 0,
-      effective_from: new Date().toISOString(),
-    }));
+    const tiers = [...draft.tiers]
+      .map((tier) => ({
+        ...tier,
+        min_quantity: Math.max(1, Math.floor(tier.min_quantity) || 1),
+      }))
+      .sort((a, b) => a.min_quantity - b.min_quantity)
+      .filter((tier, i, all) => i === 0 || tier.min_quantity !== all[i - 1].min_quantity);
+
+    // Tier lanjutan yang dikosongkan memakai harga tier sebelumnya.
+    const priceAt = (tierIndex: number, kind: PriceKind, termId: string): number => {
+      for (let i = tierIndex; i >= 0; i--) {
+        const value = tiers[i][kind][termId] ?? 0;
+        if (value > 0) return value;
+      }
+      return 0;
+    };
+
+    const buildPrices = (kind: PriceKind): ProductPrice[] =>
+      tiers.flatMap((tier, index) =>
+        paymentTerms.map((pt) => ({
+          payment_term_id: pt.id,
+          payment_term_label: pt.label,
+          min_quantity: tier.min_quantity,
+          price: priceAt(index, kind, pt.id),
+          effective_from: new Date().toISOString(),
+        }))
+      );
+
+    const freelancePrices = buildPrices("freelance_prices");
+    const distributorPrices = buildPrices("distributor_prices");
     const product: Product = {
       id: draft.id,
       sku: draft.sku,
@@ -252,9 +377,12 @@ export default function ProductsPage() {
       multiple_order: draft.multiple_order,
       warning_stock: draft.warning_stock,
       cost_price: draft.cost_price,
-      prices,
-      freelance_price: draft.freelance_price || 0,
-      distributor_price: draft.distributor_price || 0,
+      // Harga Jual reguler tidak dipakai lagi; field lama sengaja dikosongkan.
+      prices: [],
+      freelance_prices: freelancePrices,
+      distributor_prices: distributorPrices,
+      freelance_price: freelancePrices.find((p) => p.payment_term_id === "pt0")?.price ?? 0,
+      distributor_price: distributorPrices.find((p) => p.payment_term_id === "pt0")?.price ?? 0,
       status: draft.status,
       image_url: draft.image_url || undefined,
       created_at: draft.created_at,
@@ -306,7 +434,10 @@ export default function ProductsPage() {
     setShowForm(false);
   };
 
-  const cashPrice = (p: ProductRow) => p.prices.find((x) => x.payment_term_id === "pt0")?.price ?? 0;
+  // Tanpa tipe customer, harga mengikuti Freelance (Harga Jual dihapus).
+  const basePrice = (p: ProductRow) => priceForQuantity(p, "pt0", undefined, 1);
+  const typePrice = (p: ProductRow, type: "RESELLER" | "DISTRIBUTOR") =>
+    priceForQuantity(p, "pt0", type, 1);
 
   const columns = [
     {
@@ -362,15 +493,11 @@ export default function ProductsPage() {
       },
     },
     {
-      key: "harga_jual",
-      label: priceFilter === "jual" ? "Harga Jual" : priceFilter === "freelance" ? "Harga Freelance" : priceFilter === "distributor" ? "Harga Distributor" : "Harga (Jual / Freelance / Distributor)",
+      key: "harga",
+      label: priceFilter === "freelance" ? "Harga Freelance" : priceFilter === "distributor" ? "Harga Distributor" : "Harga (Freelance / Distributor)",
       render: (_: unknown, row: ProductRow) => {
-        const cash = cashPrice(row);
-        const freelance = row.freelance_price || cash;
-        const distributor = row.distributor_price || cash;
-        if (priceFilter === "jual") {
-          return <p className="text-xs font-semibold text-brand-black">{formatCurrency(cash)}</p>;
-        }
+        const freelance = typePrice(row, "RESELLER");
+        const distributor = typePrice(row, "DISTRIBUTOR");
         if (priceFilter === "freelance") {
           return <p className="text-xs font-semibold text-blue-600">{formatCurrency(freelance)}</p>;
         }
@@ -379,9 +506,11 @@ export default function ProductsPage() {
         }
         return (
           <div className="text-xs leading-5">
-            <p className="font-semibold text-brand-black">{formatCurrency(cash)} <span className="text-[9px] text-brand-gray-light font-normal">jual</span></p>
             <p className="font-semibold text-blue-600">{formatCurrency(freelance)} <span className="text-[9px] font-normal">freelance</span></p>
             <p className="font-semibold text-purple-600">{formatCurrency(distributor)} <span className="text-[9px] font-normal">distributor</span></p>
+            <p className="text-[9px] text-brand-gray-light mt-0.5">
+              {new Set(row.freelance_prices.map(minQtyOf)).size} tier quantity
+            </p>
           </div>
         );
       },
@@ -390,7 +519,7 @@ export default function ProductsPage() {
       key: "margin",
       label: "Margin",
       render: (_: unknown, row: ProductRow) => {
-        const mi = marginInfo(cashPrice(row), row.cost_price);
+        const mi = marginInfo(basePrice(row), row.cost_price);
         return (
           <span
             className={cn(
@@ -487,7 +616,6 @@ export default function ProductsPage() {
             onChange={(e) => setPriceFilter(e.target.value === "" ? "all" : e.target.value)}
             options={[
               { value: "", label: "Semua Harga" },
-              { value: "jual", label: "Harga Jual" },
               { value: "freelance", label: "Harga Freelance" },
               { value: "distributor", label: "Harga Distributor" },
             ]}
@@ -580,10 +708,11 @@ export default function ProductsPage() {
                   placeholder="Masukkan nama produk"
                 />
                 <Input
-                  label="SKU"
+                  label="SKU / Satuan"
                   value={draft.sku}
                   onChange={(e) => setDraft({ ...draft, sku: e.target.value })}
-                  placeholder="PRD-001"
+                  placeholder="dus, pcs, box..."
+                  hint="Isi ini tampil sebagai satuan di harga quantity."
                 />
                 <Select
                   label="Brand"
@@ -671,49 +800,94 @@ export default function ProductsPage() {
               />
             </div>
 
-            {/* Harga Freelance & Distributor */}
+            {/* Harga per tier quantity, payment term, dan tipe customer */}
             <div>
-              <p className="text-xs font-bold text-brand-gray-mid uppercase tracking-wide mb-3">
-                Harga per Tipe Pelanggan
-              </p>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <Input
-                  label="Harga Freelance" type="number" value={draft.freelance_price || ""}
-                  onChange={(e) => setDraft({ ...draft, freelance_price: Number(e.target.value) })}
-                  placeholder="0"
-                />
-                <Input
-                  label="Harga Distributor" type="number" value={draft.distributor_price || ""}
-                  onChange={(e) => setDraft({ ...draft, distributor_price: Number(e.target.value) })}
-                  placeholder="0"
-                />
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-xs font-bold text-brand-gray-mid uppercase tracking-wide">
+                  Harga per Quantity & Payment Term
+                </p>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  icon={<Plus className="w-3 h-3" />}
+                  onClick={addTier}
+                >
+                  Tambah Tier
+                </Button>
               </div>
-              <p className="text-xs text-brand-gray-light mt-2">
-                Kosongkan = ikut harga jual term. Invoice menagih sesuai tipe customer.
-              </p>
-            </div>
 
-            {/* Pricing per Payment Term */}
-            <div>
-              <p className="text-xs font-bold text-brand-gray-mid uppercase tracking-wide mb-3">
-                Harga Jual per Payment Term
-              </p>
-              <div className="space-y-2">
-                {paymentTerms.map((pt) => (
-                  <div key={pt.id} className="flex items-center gap-3">
-                    <span className="text-xs text-brand-gray-dark w-40 flex-shrink-0">{pt.label}</span>
-                    <input
-                      type="number"
-                      placeholder="0"
-                      className="form-input flex-1"
-                      value={draft.prices[pt.id] ?? ""}
-                      onChange={(e) => setPrice(pt.id, e.target.value)}
-                    />
+              <div className="space-y-3">
+                {draft.tiers.map((tier, tierIndex) => (
+                  <div
+                    key={tier.id}
+                    className="rounded-xl border border-brand-gray-border overflow-hidden"
+                  >
+                    <div className="flex items-center gap-2 bg-brand-bg px-3 py-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wide text-brand-gray-mid">
+                        Qty Min
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        className="form-input w-20"
+                        value={tier.min_quantity || ""}
+                        onChange={(e) => setTierQty(tierIndex, e.target.value)}
+                      />
+                      <span className="text-xs text-brand-gray-mid">
+                        {draft.sku.trim() || "satuan"}
+                      </span>
+                      <span className="ml-auto text-[10px] font-bold text-brand-gray-mid">
+                        Tier {tierIndex + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => removeTier(tierIndex)}
+                        disabled={draft.tiers.length === 1}
+                        className="p-1 rounded-lg text-brand-gray-light hover:text-red-500 disabled:opacity-30"
+                        title="Hapus tier"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-brand-gray-mid">
+                      <span>Term</span>
+                      <span>Freelance</span>
+                      <span>Distributor</span>
+                    </div>
+                    {paymentTerms.map((pt) => (
+                      <div
+                        key={pt.id}
+                        className="grid grid-cols-3 gap-2 items-center px-3 py-1.5 border-t border-brand-gray-border"
+                      >
+                        <span className="text-xs text-brand-gray-dark">{pt.label}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="0"
+                          className="form-input"
+                          value={tier.freelance_prices[pt.id] || ""}
+                          onChange={(e) => setPrice("freelance", tierIndex, pt.id, e.target.value)}
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="0"
+                          className="form-input"
+                          value={tier.distributor_prices[pt.id] || ""}
+                          onChange={(e) => setPrice("distributor", tierIndex, pt.id, e.target.value)}
+                        />
+                      </div>
+                    ))}
                   </div>
                 ))}
               </div>
-              <p className="text-xs text-brand-gray-light mt-2">
-                Harga akan berlaku efektif mulai hari ini. Invoice lama tidak terpengaruh.
+
+              <p className="text-xs text-brand-gray-light mt-2 leading-relaxed">
+                Harga invoice mengikuti quantity. Satuan yang tampil adalah isi SKU
+                {draft.sku.trim() ? ` (${draft.sku.trim()})` : ""}. Tier yang dikosongkan memakai
+                harga tier sebelumnya. Customer REGULAR memakai harga Freelance, Distributor
+                memakai harga Distributor.
               </p>
             </div>
           </div>

@@ -17,7 +17,6 @@ import {
   ChevronRight,
   BarChart3,
   ScrollText,
-  Search,
 } from "lucide-react";
 import { useState, useMemo } from "react";
 import type { Role } from "@/types";
@@ -83,10 +82,11 @@ const navItems: NavItem[] = [
   {
     label: "Sales",
     icon: <FileText className="w-4 h-4" />,
-    roles: ["SUPER_ADMIN", "SALES_ADMIN", "FINANCE"],
+    roles: ["SUPER_ADMIN", "SALES_ADMIN", "SALES", "FINANCE"],
     children: [
+      { label: "Invoice Kirim", href: "/sales/invoice-kirim" },
       { label: "Invoices", href: "/sales/invoices" },
-      { label: "History", href: "/sales/sessions" },
+      { label: "Session", href: "/sales/sessions" },
       { label: "Approval", href: "/sales/reports" },
     ],
   },
@@ -102,19 +102,12 @@ const navItems: NavItem[] = [
     ],
   },
   {
-    label: "Search",
-    href: "/search",
-    icon: <Search className="w-4 h-4" />,
-  },
-  {
     label: "Finance",
     icon: <CreditCard className="w-4 h-4" />,
     roles: ["SUPER_ADMIN", "FINANCE"],
     children: [
-      { label: "Buat & Print Tagihan", href: "/finance/billing" },
-      { label: "Approval Session", href: "/finance/billing-history" },
-      { label: "Payments", href: "/finance/payments" },
-      { label: "Outstanding", href: "/finance/outstanding" },
+      { label: "Print Tagihan", href: "/finance/print-tagihan" },
+      { label: "Session", href: "/finance/collections" },
     ],
   },
   {
@@ -136,6 +129,8 @@ const navItems: NavItem[] = [
       { label: "Stock Report", href: "/reports/stock" },
       { label: "Finance Report", href: "/reports/finance" },
       { label: "Commission Report", href: "/reports/commission" },
+      { label: "History Penjualan", href: "/sales/history" },
+      { label: "History Tagihan", href: "/finance/history" },
     ],
   },
   {
@@ -231,15 +226,16 @@ export function Sidebar({ collapsed = false }: SidebarProps) {
     [purchases, sessions, price_change_requests]
   );
 
-  const visible = navItems.filter((item) => {
-    if (role === "SUPER_ADMIN") return true;
-    if (item.roles && !item.roles.includes(role)) return false;
-    // filter child links by access
-    if (item.children) {
-      item.children = item.children.filter((c) => canAccess(c.href, role));
-    }
-    return true;
-  });
+  const visible = navItems
+    .filter((item) => role === "SUPER_ADMIN" || !item.roles || item.roles.includes(role))
+    .map((item) => {
+      if (!item.children || role === "SUPER_ADMIN") return item;
+      return {
+        ...item,
+        children: item.children.filter((c) => canAccess(c.href, role)),
+      };
+    })
+    .filter((item) => !item.children || item.children.length > 0);
 
   return (
     <aside

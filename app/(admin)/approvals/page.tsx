@@ -5,10 +5,13 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { InvoiceDetailModal } from "@/components/InvoiceDetailModal";
 import { Textarea } from "@/components/ui/Input";
 import { useData } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import { minQtyOf } from "@/lib/productPricing";
+import type { ProductPrice } from "@/types";
 import {
   FileText,
   ShoppingCart,
@@ -17,15 +20,17 @@ import {
   Check,
   X,
   Eye,
+  Wallet,
 } from "lucide-react";
 
-type Tab = "invoice" | "purchase" | "price" | "session";
+type Tab = "invoice" | "purchase" | "price" | "session" | "tagihan";
 
 type Decision =
   | { type: "INVOICE"; approve: boolean; id: string }
   | { type: "PURCHASE"; approve: boolean; id: string }
   | { type: "PRICE"; approve: boolean; id: string }
-  | { type: "SESSION"; approve: boolean; id: string };
+  | { type: "SESSION"; approve: boolean; id: string }
+  | { type: "COLLECTION"; approve: boolean; id: string };
 
 export default function ApprovalsPage() {
   const {
@@ -37,6 +42,8 @@ export default function ApprovalsPage() {
     products,
     settings,
     payments,
+    commissions,
+    collection_reports,
     setDB,
     addAudit,
     notify,
@@ -48,6 +55,7 @@ export default function ApprovalsPage() {
   const [decision, setDecision] = useState<Decision | null>(null);
   const [reason, setReason] = useState("");
   const [detail, setDetail] = useState<{ type: "INVOICE" | "PURCHASE"; id: string } | null>(null);
+  const [invoiceDetailId, setInvoiceDetailId] = useState<string | null>(null);
 
   const pendingInvoices = useMemo(
     () => invoices.filter((i) => i.invoice_status === "PENDING_SUPER").sort((a, b) => a.created_at.localeCompare(b.created_at)),
@@ -59,14 +67,19 @@ export default function ApprovalsPage() {
     () => sessions.filter((s) => s.status === "SUBMITTED" || s.status === "REVIEWED"),
     [sessions]
   );
+  const pendingReports = useMemo(
+    () => collection_reports.filter((r) => r.status === "PENDING"),
+    [collection_reports]
+  );
 
   const counts = {
     invoice: pendingInvoices.length,
     purchase: pendingPurchases.length,
     price: pendingPrice.length,
     session: pendingSessions.length,
+    tagihan: pendingReports.length,
   };
-  const totalPending = counts.invoice + counts.purchase + counts.price + counts.session;
+  const totalPending = counts.invoice + counts.purchase + counts.price + counts.session + counts.tagihan;
 
   const paidFor = (invId: string) =>
     payments.filter((p) => p.invoice_id === invId).reduce((a, p) => a + (p.amount || 0), 0);
@@ -229,6 +242,21 @@ export default function ApprovalsPage() {
     } else if (decision.type === "PRICE") {
       const req = price_change_requests.find((r) => r.id === decision.id);
       if (!req) return;
+      // Harga Jual reguler tidak dipakai lagi. Perubahan harga yang disetujui
+      // diterapkan ke kedua harga aktif (Freelance & Distributor) dengan
+      // perbandingan yang sama untuk semua tier quantity.
+      const applyNewPrice = (list: ProductPrice[] = []) => {
+        const base =
+          list.find(
+            (x) => x.payment_term_id === req.payment_term_id && minQtyOf(x) === 1
+          )?.price ?? req.old_price;
+        const ratio = base > 0 ? req.new_price / base : 1;
+        return list.map((x) =>
+          x.payment_term_id === req.payment_term_id
+            ? { ...x, price: Math.round(x.price * ratio), effective_from: now }
+            : x
+        );
+      };
       setDB((db) => ({
         ...db,
         price_change_requests: db.price_change_requests.map((r) =>
@@ -241,11 +269,9 @@ export default function ApprovalsPage() {
               p.id === req.product_id
                 ? {
                     ...p,
-                    prices: p.prices.map((x) =>
-                      x.payment_term_id === req.payment_term_id
-                        ? { ...x, price: req.new_price, effective_from: now }
-                        : x
-                    ),
+                    prices: [],
+                    freelance_prices: applyNewPrice(p.freelance_prices),
+                    distributor_prices: applyNewPrice(p.distributor_prices),
                   }
                 : p
             )
@@ -327,6 +353,99 @@ export default function ApprovalsPage() {
         addAudit({ user_name: who, user_role: role, action: "REJECT", module: "SESSION", record_id: s.session_code, old_value: "SUBMITTED", new_value: "CANCELLED", ip_address: "local", device: "Web" });
         notify({ title: "Sesi Ditolak", message: `${s.session_code} dibatalkan`, type: "ERROR" });
       }
+    } else if (decision.type === "COLLECTION") {
+      const report = collection_reports.find((r) => r.id === decision.id);
+      if (!report) return;
+      if (approve) {
+        const existing = new Set(commissions.map((c) => c.invoice_id));
+        const reportInvoices = invoices.filter(
+          (i) =>
+            report.invoice_ids.includes(i.id) &&
+            !existing.has(i.id) &&
+            (i.invoice_status === "CONFIRMED" || i.invoice_status === "DELIVERED")
+        );
+        const newCommissions = reportInvoices.map((inv) => {
+          const c = computeCommissionForInvoice(inv);
+          return {
+            id: `cm${Date.now()}-${inv.id}`,
+            session_id: inv.session_id,
+            sales_id: inv.sales_id,
+            sales_name: inv.sales_name,
+            invoice_id: inv.id,
+            invoice_number: inv.invoice_number,
+            gross_profit: c.gross_profit,
+            own_brand_rate: c.own_brand_rate,
+            own_brand_commission: c.own_brand_commission,
+            other_brand_rate: c.other_brand_rate,
+            other_brand_commission: c.other_brand_commission,
+            total_commission: c.total_commission,
+            collected_amount: c.collected_amount,
+            status: "APPROVED" as const,
+            created_at: now,
+          };
+        });
+        const sessionIds = new Set(report.session_ids);
+        setDB((db) => ({
+          ...db,
+          collection_reports: db.collection_reports.map((r) =>
+            r.id === report.id
+              ? { ...r, status: "APPROVED" as const, approved_by: who, approved_at: now }
+              : r
+          ),
+          collection_sessions: db.collection_sessions.map((s) =>
+            sessionIds.has(s.id)
+              ? { ...s, status: "APPROVED" as const, approved_by: who, approved_at: now }
+              : s
+          ),
+          commissions: [...db.commissions, ...newCommissions],
+        }));
+        const sum = newCommissions.reduce((a, c) => a + c.total_commission, 0);
+        addAudit({
+          user_name: who,
+          user_role: role,
+          action: "APPROVE",
+          module: "COLLECTION_REPORT",
+          record_id: report.report_code,
+          old_value: "PENDING",
+          new_value: "APPROVED",
+          ip_address: "local",
+          device: "Web",
+        });
+        notify({
+          title: "Penagihan Disetujui",
+          message: `${report.report_code} disetujui. Komisi ${formatCurrency(sum)} dihitung untuk ${newCommissions.length} invoice.`,
+          type: "SUCCESS",
+          target_role: "FINANCE",
+        });
+      } else {
+        const sessionIds = new Set(report.session_ids);
+        setDB((db) => ({
+          ...db,
+          collection_reports: db.collection_reports.map((r) =>
+            r.id === report.id ? { ...r, status: "REJECTED" as const, note: reason || r.note } : r
+          ),
+          collection_sessions: db.collection_sessions.map((s) =>
+            sessionIds.has(s.id) ? { ...s, report_id: undefined } : s
+          ),
+        }));
+        addAudit({
+          user_name: who,
+          user_role: role,
+          action: "REJECT",
+          module: "COLLECTION_REPORT",
+          record_id: report.report_code,
+          old_value: "PENDING",
+          new_value: "REJECTED",
+          ip_address: "local",
+          device: "Web",
+        });
+        notify({
+          title: "Rangkuman Ditolak",
+          message: `${report.report_code} dikembalikan ke Finance.`,
+          type: "ERROR",
+          target_role: "FINANCE",
+        });
+      }
     }
     setDecision(null);
     setReason("");
@@ -336,12 +455,13 @@ export default function ApprovalsPage() {
     if (tab === "price") setDecision({ type: "PRICE", approve, id });
     else if (tab === "purchase") setDecision({ type: "PURCHASE", approve, id });
     else if (tab === "session") setDecision({ type: "SESSION", approve, id });
+    else if (tab === "tagihan") setDecision({ type: "COLLECTION", approve, id });
     else setDecision({ type: "INVOICE", approve, id });
   };
 
   const decisionMessage = (() => {
     if (!decision) return "";
-    const noun = decision.type === "PURCHASE" ? "purchase (stok akan bertambah jika disetujui)" : decision.type === "PRICE" ? "perubahan harga" : decision.type === "SESSION" ? "sesi penjualan (komisi dihitung dari penagihan)" : "invoice penjualan";
+    const noun = decision.type === "PURCHASE" ? "purchase (stok akan bertambah jika disetujui)" : decision.type === "PRICE" ? "perubahan harga" : decision.type === "SESSION" ? "sesi penjualan (komisi dihitung dari penagihan)" : decision.type === "COLLECTION" ? "rangkuman penagihan (komisi sales dihitung setelah disetujui)" : "invoice penjualan";
     return `${decision.approve ? "Anda akan menyetujui" : "Anda akan menolak"} ${noun}.${decision.type === "PRICE" ? " Ada catatan untuk ditambahkan?" : " Lanjutkan?"}`;
   })();
 
@@ -353,6 +473,7 @@ export default function ApprovalsPage() {
     { key: "purchase", label: "Stok / Purchase", count: counts.purchase, icon: <ShoppingCart className="w-4 h-4" /> },
     { key: "price", label: "Perubahan Harga", count: counts.price, icon: <Tag className="w-4 h-4" /> },
     { key: "session", label: "Sesi Penjualan", count: counts.session, icon: <CalendarClock className="w-4 h-4" /> },
+    { key: "tagihan", label: "Rangkuman Tagihan", count: counts.tagihan, icon: <Wallet className="w-4 h-4" /> },
   ];
 
   const Row = ({ children }: { children: React.ReactNode }) => (
@@ -377,7 +498,7 @@ export default function ApprovalsPage() {
         breadcrumbs={[{ label: "Home", href: "/dashboard" }, { label: "Approvals" }]}
       />
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {tabs.map((t) => (
           <button key={t.key} onClick={() => setTab(t.key)} className="card py-3 text-left transition-transform hover:-translate-y-0.5">
             <div className="flex items-center justify-between">
@@ -424,7 +545,7 @@ export default function ApprovalsPage() {
                   <button
                     className="p-1.5 rounded-lg hover:bg-brand-bg text-brand-gray-mid hover:text-brand-black transition-colors shrink-0"
                     title="Detail"
-                    onClick={() => setDetail({ type: "INVOICE", id: inv.id })}
+                    onClick={() => setInvoiceDetailId(inv.id)}
                   >
                     <Eye className="w-3.5 h-3.5" />
                   </button>
@@ -508,6 +629,36 @@ export default function ApprovalsPage() {
                   <Actions id={s.id} />
                 </Row>
               ))
+            ))}
+
+          {tab === "tagihan" &&
+            (pendingReports.length === 0 ? (
+              <EmptyState />
+            ) : (
+              pendingReports.map((r) => {
+                const listed = invoices.filter((i) => r.invoice_ids.includes(i.id));
+                return (
+                  <Row key={r.id}>
+                    <span className="p-2 rounded-xl bg-amber-100 text-amber-700">
+                      <Wallet className="w-4 h-4" />
+                    </span>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-brand-black">{r.report_code}</p>
+                      <p className="text-[10px] text-brand-gray-mid">
+                        {r.sales_names.join(", ") || "—"} · {r.invoice_ids.length} invoice · diajukan {r.created_by}
+                      </p>
+                      <p className="text-[10px] text-brand-gray-dark mt-1">
+                        Tagihan {formatCurrency(r.total_tagihan)} · Cash {formatCurrency(r.total_cash)} · Giro{" "}
+                        {formatCurrency(r.total_giro)} · Transfer {formatCurrency(r.total_transfer)}
+                      </p>
+                      <p className="text-[10px] text-brand-gray-light mt-0.5 truncate">
+                        {listed.map((i) => i.invoice_number).join(", ") || "Tidak ada invoice"}
+                      </p>
+                    </div>
+                    <Actions id={r.id} />
+                  </Row>
+                );
+              })
             ))}
         </div>
       </div>
@@ -599,6 +750,11 @@ export default function ApprovalsPage() {
           )}
         </div>
       </Modal>
+
+      <InvoiceDetailModal
+        invoice={invoiceDetailId ? invoices.find((i) => i.id === invoiceDetailId) ?? null : null}
+        onClose={() => setInvoiceDetailId(null)}
+      />
     </div>
   );
 }
