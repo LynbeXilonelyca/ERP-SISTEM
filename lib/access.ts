@@ -18,8 +18,8 @@ export const routeAccess: Record<string, Role[]> = {
   "/sales/invoice-kirim": ["SUPER_ADMIN", "SALES_ADMIN", "SALES"],
   "/sales/invoices": ["SUPER_ADMIN", "SALES_ADMIN"],
   "/sales/panel": ["SALES", "SALES_ADMIN", "SUPER_ADMIN", "SHIPPING_ADMIN", "FINANCE"],
-  "/sales/sessions": ["SUPER_ADMIN", "SALES_ADMIN", "FINANCE"],
-  // History Sales hanya pembacaan; sesi aktif dikelola di /sales/sessions.
+  "/sales/sessions": ["SUPER_ADMIN"],
+  // History Sales hanya pembacaan.
   "/sales/history": ["SUPER_ADMIN", "SALES_ADMIN", "FINANCE"],
   "/sales/reports": ["SUPER_ADMIN", "SALES_ADMIN"],
   "/purchasing": ["SUPER_ADMIN", "PURCHASE_ADMIN"],
@@ -27,6 +27,7 @@ export const routeAccess: Record<string, Role[]> = {
   "/suppliers": ["SUPER_ADMIN", "PURCHASE_ADMIN"],
   "/search": [],
   "/finance/print-tagihan": ["SUPER_ADMIN", "FINANCE"],
+  "/finance/approval": ["SUPER_ADMIN", "FINANCE"],
   "/finance/approval-session": ["SUPER_ADMIN"],
   "/finance/billing": ["SUPER_ADMIN"],
   // History hanya untuk Admin dan read-only.

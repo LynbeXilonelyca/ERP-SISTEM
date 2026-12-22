@@ -185,7 +185,7 @@ export default function SalesPanelPage() {
   }, 0);
   const total = Math.max(0, subtotal - (discount || 0));
   const isInvoiceValid =
-    !!selectedCustomer && !!selectedTerm && !!activeSessId && lineItems.some((li) => li.productId && (li.qty || 0) > 0) && !selectedCustCutOff;
+    !!selectedCustomer && !!selectedTerm && lineItems.some((li) => li.productId && (li.qty || 0) > 0) && !selectedCustCutOff;
 
   const addLine = () => setLineItems((prev) => [...prev, { productId: "", qty: 0 }]);
   const updateLine = (idx: number, patch: Partial<{ productId: string; qty: number }>) =>
@@ -195,7 +195,7 @@ export default function SalesPanelPage() {
   const invoiceCount = invoices.length + 1;
 
   const createInvoice = () => {
-    if (!selectedCust || !activeSessId || !selectedTerm) return;
+    if (!selectedCust || !selectedTerm) return;
     const items: InvoiceItem[] = lineItems
       .filter((li) => li.productId && (li.qty || 0) > 0)
       .map((li, i) => {
@@ -223,7 +223,7 @@ export default function SalesPanelPage() {
     const newInvoice = {
       id: `inv${Date.now()}`,
       invoice_number: num,
-      session_id: activeSessId,
+      session_id: activeSessId || "",
       sales_id: effectiveSalesId,
       sales_name: salesName,
       customer_id: selectedCust.id,
@@ -247,7 +247,7 @@ export default function SalesPanelPage() {
       ...db,
       invoices: [...db.invoices, newInvoice as (typeof db.invoices)[number]],
     }));
-    recalcSessionTotals(activeSessId);
+    if (activeSessId) recalcSessionTotals(activeSessId);
     notify({
       title: startStatus === "DRAFT" ? "Invoice Terkirim untuk Review" : "Invoice Dibuat & Masuk Alur Persetujuan",
       message:
@@ -623,7 +623,7 @@ export default function SalesPanelPage() {
   const tabs: { key: Tab; label: string; icon: React.ReactNode; show: boolean }[] = [
     { key: "buat", label: "Buat Invoice", icon: <FilePlus2 className="w-4 h-4" />, show: canCreate },
     { key: "approve", label: "Persetujuan Alur", icon: <ClipboardList className="w-4 h-4" />, show: !!awaitingStatus },
-    { key: "sesi", label: "Sesi per Bulan", icon: <CalendarRange className="w-4 h-4" />, show: role === "SALES" || isAdmin },
+    { key: "sesi", label: "Sesi per Bulan", icon: <CalendarRange className="w-4 h-4" />, show: false },
     { key: "progress", label: "Progress & Perbandingan", icon: <BarChart3 className="w-4 h-4" />, show: role === "SALES" || isAdmin },
     { key: "monitor", label: "Monitoring Sales", icon: <Users className="w-4 h-4" />, show: isAdmin },
     { key: "orderan", label: "Orderan", icon: <Package className="w-4 h-4" />, show: role === "SALES" || isAdmin || role === "SUPER_ADMIN" },
@@ -640,14 +640,6 @@ export default function SalesPanelPage() {
         title="Panel Sales"
         breadcrumbs={[{ label: "Home" }, { label: "Sales Panel" }]}
       />
-
-      {!activeSessId && canCreate && (
-        <div className="card bg-brand-yellow/10 border border-brand-yellow/30 py-3">
-          <p className="text-xs text-brand-gray-dark">
-            Belum ada sesi penjualan aktif. Minta Super Admin membuat sesi untuk memulai transaksi.
-          </p>
-        </div>
-      )}
 
       {/* Tab */}
       <div className="flex flex-wrap gap-2 border-b border-brand-gray-border pb-px">
@@ -675,9 +667,6 @@ export default function SalesPanelPage() {
           <div className="card lg:col-span-2 flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <p className="section-title">Detail Invoice</p>
-              <Badge variant={activeSessId ? "yellow" : "gray"}>
-                {activeSession?.session_code ?? "Tidak ada sesi aktif"}
-              </Badge>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -807,9 +796,9 @@ export default function SalesPanelPage() {
           </div>
 
           <div className="card flex flex-col gap-3 self-start">
-            <p className="section-title">Ringkasan Sesi</p>
-            <StatCard title="Revenue Sesi Ini" value={formatCurrency(activeSession?.total_revenue ?? 0)} icon={<TrendingUp className="w-4 h-4" />} />
-            <StatCard title="Invoice Sesi Ini" value={String(activeSession?.total_invoices ?? 0)} icon={<Package className="w-4 h-4" />} />
+            <p className="section-title">Ringkasan Invoice</p>
+            <StatCard title="Revenue Sales Ini" value={formatCurrency(myInvoices.reduce((a, i) => a + i.total, 0))} icon={<TrendingUp className="w-4 h-4" />} />
+            <StatCard title="Invoice Sales Ini" value={String(myInvoices.length)} icon={<Package className="w-4 h-4" />} />
             <p className="text-[10px] text-brand-gray-light">
               Invoice yang dibuat akan masuk alur persetujuan dan belum menambah revenue sampai disetujui.
             </p>
@@ -1210,9 +1199,9 @@ export default function SalesPanelPage() {
                   <div className="flex-1">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-bold text-brand-black">{m.name}</span>
-                      <span className={`w-2 h-2 rounded-full ${m.active ? "bg-green-500" : "bg-brand-gray-light"}`} title={m.active ? "Ada sesi aktif" : "Tidak ada sesi aktif"} />
+                      <span className={`w-2 h-2 rounded-full ${m.invoices > 0 ? "bg-green-500" : "bg-brand-gray-light"}`} title={m.invoices > 0 ? "Ada invoice" : "Belum ada invoice"} />
                     </div>
-                    <p className="text-xs text-brand-gray-light mt-0.5">{m.customers} customer · {m.sessions} sesi</p>
+                    <p className="text-xs text-brand-gray-light mt-0.5">{m.customers} customer · {m.invoices} invoice</p>
                   </div>
                   <div className="grid grid-cols-2 md:grid-cols-3 gap-4 flex-1">
                     <div>

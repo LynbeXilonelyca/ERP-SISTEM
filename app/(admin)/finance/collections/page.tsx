@@ -415,8 +415,8 @@ export default function CollectionsPage() {
       title: status === "CLOSED" ? "Sesi Ditutup" : "Sesi Disetujui",
       message:
         status === "CLOSED"
-          ? "Penerimaan pada sesi ini sudah dikunci."
-          : "Sesi penerimaan disetujui dan masuk history.",
+          ? "Penerimaan pada sesi ini sudah dikunci. Lanjut ke menu Approval."
+          : "Sesi penerimaan disetujui.",
       type: "SUCCESS",
     });
   };
@@ -492,8 +492,8 @@ export default function CollectionsPage() {
             </Button>
             <p className="text-[10px] text-brand-gray-light md:ml-auto max-w-sm">
               Tiap Senin buka sesi, catat yang benar-benar dibayar (boleh sebagian), lalu tutup.
-              Minggu depan buka sesi baru untuk sisa tagihan. Kalau penagihan sudah selesai,
-              kirim rangkuman. Komisi dihitung setelah Super Admin menyetujui.
+              Minggu depan buka sesi baru untuk sisa tagihan. Setelah sesi ditutup,
+              setujui di menu Approval.
             </p>
           </div>
 

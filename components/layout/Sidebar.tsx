@@ -86,7 +86,6 @@ const navItems: NavItem[] = [
     children: [
       { label: "Invoice Kirim", href: "/sales/invoice-kirim" },
       { label: "Invoices", href: "/sales/invoices" },
-      { label: "Session", href: "/sales/sessions" },
       { label: "Approval", href: "/sales/reports" },
     ],
   },
@@ -108,6 +107,7 @@ const navItems: NavItem[] = [
     children: [
       { label: "Print Tagihan", href: "/finance/print-tagihan" },
       { label: "Session", href: "/finance/collections" },
+      { label: "Approval", href: "/finance/approval" },
     ],
   },
   {
@@ -217,13 +217,13 @@ export function Sidebar({ collapsed = false }: SidebarProps) {
   const { user } = useAuth();
   const role = user?.role ?? "SUPER_ADMIN";
 
-  const { purchases, sessions, price_change_requests } = useData();
+  const { purchases, price_change_requests, collection_sessions } = useData();
   const pendingApprovals = useMemo(
     () =>
       purchases.filter((p) => p.status === "SUBMITTED").length +
       price_change_requests.filter((r) => r.status === "PENDING").length +
-      sessions.filter((s) => s.status === "SUBMITTED" || s.status === "REVIEWED").length,
-    [purchases, sessions, price_change_requests]
+      collection_sessions.filter((s) => s.status === "CLOSED").length,
+    [purchases, collection_sessions, price_change_requests]
   );
 
   const visible = navItems
