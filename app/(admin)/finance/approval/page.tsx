@@ -237,38 +237,40 @@ function SessionGroup({
       <p className="section-title">{title}</p>
       {sessions.length === 0 && <div className="card text-sm text-brand-gray-light">{empty}</div>}
       {sessions.map((session) => (
-        <div key={session.id} className="card p-4 flex flex-col md:flex-row md:items-center gap-3">
-          <div className="flex-1 min-w-[180px]">
-            <div className="flex items-center gap-2">
-              <p className="text-sm font-bold text-brand-black">{session.session_code}</p>
-              <Badge variant={session.status === "APPROVED" ? "success" : session.status === "CLOSED" ? "warning" : "info"}>
-                {session.status === "APPROVED" ? "Disetujui" : session.status === "CLOSED" ? "Menunggu Approval" : "Terbuka"}
-              </Badge>
+        <div key={session.id} className="card p-4 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-bold text-brand-black">{session.session_code}</p>
+                <Badge variant={session.status === "APPROVED" ? "success" : session.status === "CLOSED" ? "warning" : "info"}>
+                  {session.status === "APPROVED" ? "Disetujui" : session.status === "CLOSED" ? "Menunggu Approval" : "Terbuka"}
+                </Badge>
+              </div>
+              <p className="text-xs text-brand-gray-mid mt-0.5">
+                {formatDate(session.date)} · {session.entries.length} penerimaan
+                {session.sales_name ? ` · ${session.sales_name}` : ""}
+              </p>
+              <p className="text-[10px] text-brand-gray-light mt-0.5">
+                Dibuat oleh {session.created_by}
+                {session.approved_at ? ` · disetujui ${formatDate(session.approved_at)}` : ""}
+              </p>
             </div>
-            <p className="text-xs text-brand-gray-mid mt-0.5">
-              {formatDate(session.date)} · {session.entries.length} penerimaan
-              {session.sales_name ? ` · ${session.sales_name}` : ""}
-            </p>
-            <p className="text-[10px] text-brand-gray-light mt-0.5">
-              Dibuat oleh {session.created_by}
-              {session.approved_at ? ` · disetujui ${formatDate(session.approved_at)}` : ""}
-            </p>
+            <div className="flex items-center gap-1">
+              <Button size="sm" variant="secondary" icon={<Eye className="w-3.5 h-3.5" />} onClick={() => onView(session.id)}>
+                Lihat
+              </Button>
+              {onApprove && session.status === "CLOSED" && (
+                <Button size="sm" icon={<CheckCircle2 className="w-3.5 h-3.5" />} onClick={() => onApprove(session)}>
+                  Approve
+                </Button>
+              )}
+            </div>
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-right">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Amount label="Diterima" value={session.total_received} icon={<Wallet className="w-3 h-3" />} />
             <Amount label="Transfer" value={session.total_transfer} icon={<Landmark className="w-3 h-3" />} />
             <Amount label="Cash" value={session.total_cash} icon={<Banknote className="w-3 h-3" />} />
             <Amount label="Giro" value={session.total_giro} icon={<BadgeCheck className="w-3 h-3" />} />
-          </div>
-          <div className="flex items-center gap-1 justify-end">
-            <Button size="sm" variant="secondary" icon={<Eye className="w-3.5 h-3.5" />} onClick={() => onView(session.id)}>
-              Lihat
-            </Button>
-            {onApprove && session.status === "CLOSED" && (
-              <Button size="sm" icon={<CheckCircle2 className="w-3.5 h-3.5" />} onClick={() => onApprove(session)}>
-                Approve
-              </Button>
-            )}
           </div>
         </div>
       ))}
@@ -279,7 +281,7 @@ function SessionGroup({
 function Amount({ label, value, icon }: { label: string; value: number; icon: React.ReactNode }) {
   return (
     <div>
-      <p className="text-[9px] text-brand-gray-light uppercase flex items-center justify-end gap-1">
+      <p className="text-[9px] text-brand-gray-light uppercase flex items-center gap-1">
         {icon}
         {label}
       </p>
